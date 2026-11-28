@@ -6,7 +6,7 @@ export default createRule({
   meta: {
     type: 'problem',
     docs: {
-      description: 'Require a ticket for excluded Playwright spec files',
+      description: 'Require a ticket for excluded Playwright and Vitest spec files',
       recommended: 'off',
       url: 'https://github.com/Huldoser/eslint-plugin-test-governance/blob/main/docs/rules/require-ticket-for-spec-exclusion.md',
     },

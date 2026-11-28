@@ -77,7 +77,7 @@ export interface GovernanceOptions {
   checkConfigRetries?: boolean;
   /** Report explicit retry counts that the ceiling rule cannot evaluate. Defaults to `false`. */
   reportUnreadableRetries?: boolean;
-  /** Exact testIgnore entries reserved for permanent suite routing. Defaults to `[]`. */
+  /** Exact spec exclusion entries reserved for permanent suite routing. Defaults to `[]`. */
   allowedSpecExclusions?: string[];
   /** Require a ticket for conditional skips such as `test.skip(browserName === 'webkit')`. */
   requireTicketForConditional?: boolean;

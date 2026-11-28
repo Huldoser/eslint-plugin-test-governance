@@ -286,3 +286,17 @@ it('applies the exclusion recipe only to selected configs and permits a routed s
   const [other] = await eslint.lintText(source, { filePath: 'application.js' });
   assert.deepEqual(other.messages, []);
 });
+
+it('the inventory guide tracks one skip for both refund tests', async () => {
+  const source = read('docs/troubleshooting.md')
+    .split('<!-- inventory: suite -->')[1]
+    .split('```js\n')[1]
+    .split('\n```')[0];
+  const eslint = new ESLint({
+    overrideConfigFile: true,
+    overrideConfig: [testGovernance.configure({ framework: 'playwright' })],
+  });
+  const lint = async (code: string) => (await eslint.lintText(code))[0].messages.map((m) => m.ruleId);
+  assert.deepEqual(await lint(source), []);
+  assert.deepEqual(await lint(source.replace('// SKIP: EXAMPLE-123', '')), ['test-governance/require-ticket']);
+});

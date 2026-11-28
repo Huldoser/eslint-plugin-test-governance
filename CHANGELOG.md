@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Require tickets for named spec files in Vitest `test.exclude` with the opt-in spec exclusion rule, including inline projects.
+- Add a review guide pairing a ticketed suite skip with a test-inventory diff.
+
 ## [0.20.0] - 2026-11-27
 
 ### Added
