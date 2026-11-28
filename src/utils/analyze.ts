@@ -1778,11 +1778,13 @@ export function specExclusions(
   options: ResolvedOptions,
 ): { node: Node; comments: Comment[] }[] {
   const anchors = new Set<Node>();
-  if (options.framework.name === 'playwright')
+  const framework = options.framework.name;
+  if (framework === 'playwright' || framework === 'vitest')
     visitRunnerConfig(sourceCode, options.framework, (key, property) => {
-      if (key !== 'testIgnore') return;
+      if (key !== (framework === 'playwright' ? 'testIgnore' : 'exclude')) return;
       const value = unwrap(property);
       const array = value.type === 'ArrayExpression';
+      if (!array && framework === 'vitest') return;
       for (const entry of array ? value.elements : [value]) {
         if (!entry) continue;
         const literal = unwrap(entry);

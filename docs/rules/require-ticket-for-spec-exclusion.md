@@ -1,4 +1,4 @@
-# Require a ticket for excluded Playwright spec files (`test-governance/require-ticket-for-spec-exclusion`)
+# Require a ticket for excluded Playwright and Vitest spec files (`test-governance/require-ticket-for-spec-exclusion`)
 
 Disabled in every [framework config](../../README.md#frameworks); enable it explicitly.
 
@@ -68,3 +68,30 @@ Set these in [`configure()`](../configuration.md#options):
 - `allowedSpecExclusions`: exact entries used for permanent routing, default `[]`.
 - `ticket` and `placeholders`: which issue references are accepted.
 - `allowBlankLine` and `allowNotes`: how markers can be written.
+
+## Vitest
+
+Use the same rule on `vitest.config.{js,mjs,cjs}` with `framework: 'vitest'` in the config above.
+It reads literal entries in `test.exclude` arrays, including those in inline `test.projects`.
+An exact allowlist entry can identify a spec routed to a separate job. Coverage filters live under
+`test.coverage.exclude` and have no effect on this rule.
+
+<!-- example: invalid settings={"framework":"vitest"} -->
+
+```js
+export default { test: { exclude: ['integration/refund.test.ts'] } };
+```
+
+<!-- example: valid settings={"framework":"vitest"} -->
+
+```js
+export default {
+  test: {
+    exclude: [
+      ...defaults,
+      // EXCLUDE: EXAMPLE-123
+      'integration/refund.test.ts',
+    ],
+  },
+};
+```

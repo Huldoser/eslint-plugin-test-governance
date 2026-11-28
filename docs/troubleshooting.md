@@ -194,3 +194,46 @@ with the smallest test file, relevant config, expected and actual output, and pl
 versions. Replace private ticket links and test data with examples. Report vulnerabilities through
 the [private security route](https://github.com/Huldoser/eslint-plugin-test-governance/blob/main/SECURITY.md),
 not a public issue.
+
+## Review the impact of a ticketed suite skip
+
+With Playwright governance enabled, one ticket above a skipped suite explains the change for both
+tests. For example, start with an active suite and change its declaration to the following:
+
+<!-- inventory: suite -->
+
+```js
+import { test, expect } from '@playwright/test';
+
+// SKIP: EXAMPLE-123
+test.describe.skip('refunds', () => {
+  test('card refund', async ({ page }) => {
+    await expect(page.getByText('Card refunded')).toBeVisible();
+  });
+  test('cash refund', async ({ page }) => {
+    await expect(page.getByText('Cash refunded')).toBeVisible();
+  });
+});
+```
+
+Teams using the [test-inventory CLI](https://www.npmjs.com/package/test-inventory) can compare the
+two declarations without running the tests. From the project root, save the active version before
+editing the suite (the example file is `tests/refunds.spec.js`):
+
+```sh
+test-inventory 'tests/refunds.spec.js' --framework playwright --output base.json
+```
+
+After editing, lint the file, save the new inventory and compare:
+
+```sh
+npx eslint tests/refunds.spec.js
+test-inventory 'tests/refunds.spec.js' --framework playwright --output head.json
+test-inventory diff base.json head.json --format markdown
+```
+
+The ticket satisfies ESLint. The diff shows the declared state change for both card and cash refunds.
+For a browser-specific exception, keep `test.describe('refunds', ...)` and place the ticket directly
+above `test.skip(({ browserName }) => browserName === 'webkit', 'Refund provider unavailable')`
+inside the suite. Inspect the recorded condition when reviewing those changes. Actual execution
+depends on the browser used in the run.

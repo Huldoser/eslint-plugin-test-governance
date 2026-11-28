@@ -122,8 +122,8 @@ describe('documented config files', () => {
       'no-debugger',
       'test-governance/require-ticket',
     ]);
-    const config = (await eslint.calculateConfigForFile(filePath)) as Linter.Config;
-    assert.deepEqual(config.rules?.['playwright/no-skipped-test'], [0]);
+    const config = (await eslint.calculateConfigForFile(filePath)) as { rules: Record<string, unknown> };
+    assert.deepEqual(config.rules['playwright/no-skipped-test'], [0]);
   });
 
   it('the retry-limit config reports excessive counts independently of retry tickets', async () => {
@@ -285,4 +285,18 @@ it('applies the exclusion recipe only to selected configs and permits a routed s
   );
   const [other] = await eslint.lintText(source, { filePath: 'application.js' });
   assert.deepEqual(other.messages, []);
+});
+
+it('the inventory guide tracks one skip for both refund tests', async () => {
+  const source = read('docs/troubleshooting.md')
+    .split('<!-- inventory: suite -->')[1]
+    .split('```js\n')[1]
+    .split('\n```')[0];
+  const eslint = new ESLint({
+    overrideConfigFile: true,
+    overrideConfig: [testGovernance.configure({ framework: 'playwright' })],
+  });
+  const lint = async (code: string) => (await eslint.lintText(code))[0].messages.map((m) => m.ruleId);
+  assert.deepEqual(await lint(source), []);
+  assert.deepEqual(await lint(source.replace('// SKIP: EXAMPLE-123', '')), ['test-governance/require-ticket']);
 });
