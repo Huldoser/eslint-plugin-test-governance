@@ -122,8 +122,8 @@ describe('documented config files', () => {
       'no-debugger',
       'test-governance/require-ticket',
     ]);
-    const config = (await eslint.calculateConfigForFile(filePath)) as Linter.Config;
-    assert.deepEqual(config.rules?.['playwright/no-skipped-test'], [0]);
+    const config = (await eslint.calculateConfigForFile(filePath)) as { rules: Record<string, unknown> };
+    assert.deepEqual(config.rules['playwright/no-skipped-test'], [0]);
   });
 
   it('the retry-limit config reports excessive counts independently of retry tickets', async () => {
