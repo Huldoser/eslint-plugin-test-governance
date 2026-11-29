@@ -76,6 +76,7 @@ export const optionsSchema: Schema = {
   properties: {
     framework: { type: 'string', enum: [...FRAMEWORK_NAMES], requiredHint: FRAMEWORK_HINT },
     testFunctions: { type: 'array', items: { type: 'string' } },
+    fixtureImports: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' }, minItems: 1 } },
     ticket: ticketSchema,
     placeholders: { type: 'array', items: { type: 'string' } },
     states: {

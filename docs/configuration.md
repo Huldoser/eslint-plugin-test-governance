@@ -236,6 +236,7 @@ and markers. The table shows Playwright's default for `testFunctions`; the
 | `allowNotes`                  | `boolean`                                                       | `false`                           | Allow free text after the tickets, e.g. `// SKIP: TRADE-123 flaky on CI`. Applies to markers and to `FIXME` / `TODO` comments.                                                                                                                          |
 | `comments`                    | `false \| { keywords?: string[], ticketedDisables?: string[] }` | `{ keywords: ['FIXME', 'TODO'] }` | Comment keywords that must start with a ticket anywhere in a test file, e.g. `// TODO: TRADE-123`. Your keywords replace the default ones. `false` allows free-form comments. `ticketedDisables` selects lint exceptions to track; it defaults to `[]`. |
 | `annotations`                 | `false \| { type?: string, only?: boolean }`                    | `{ type: 'issue' }`               | See [annotations details](#annotations).                                                                                                                                                                                                                |
+| `fixtureImports`              | `Record<string, string[]>`                                      | `{}`                              | Recognize named test fixture exports by their exact import source, including local aliases. See [fixture imports](#fixtureimports).                                                                                                                     |
 | `testFunctions`               | `string[]`                                                      | `['test']`                        | See [testFunctions details](#testfunctions).                                                                                                                                                                                                            |
 | `reportUnreadableTags`        | `boolean`                                                       | `false`                           | See [reportUnreadableTags details](#reportunreadabletags).                                                                                                                                                                                              |
 
@@ -284,6 +285,22 @@ Accept the ticket from a test annotation as well: Playwright's `annotation` of t
 ### testFunctions
 
 Names treated as the framework's `test`. Jest, Vitest, node:test and Bun default to `['test', 'it']`, Mocha, Cypress and WebdriverIO to `['it', 'specify', 'test']`, and Jasmine to `['it']`. Your list replaces the default one, so include those names if you still need them. See [recognized functions](frameworks.md).
+
+### fixtureImports
+
+For a shared fixture, configure the module specifier as written in the import and the name it exports.
+
+```js
+testGovernance.configure({
+  framework: 'playwright',
+  fixtureImports: { './fixtures': ['checkoutTest'] },
+});
+```
+
+With this setting, `import { checkoutTest as check } from './fixtures'` makes
+`check.skip(...)` subject to the ticket rules. The same export from `./scheduler`
+does not match this entry. Matching uses named ES value imports and compares
+module strings literally. Existing framework imports and `testFunctions` still apply.
 
 ### reportUnreadableTags
 

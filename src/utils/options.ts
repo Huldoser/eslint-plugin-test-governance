@@ -49,6 +49,8 @@ export interface GovernanceOptions {
    * still need them.
    */
   testFunctions?: string[];
+  /** Named fixture exports keyed by the exact module specifier in an ES import. */
+  fixtureImports?: Record<string, string[]>;
   /** Accepted ticket formats. Defaults to `{ preset: 'any' }`. */
   ticket?: TicketSpec | TicketSpec[];
   /**
@@ -139,6 +141,7 @@ export function isTagState(state: StateDef): state is TagStateDef {
 export interface ResolvedOptions {
   framework: Framework;
   testFunctions: Set<string>;
+  fixtureImports: ReadonlyMap<string, string[]>;
   states: StateDef[];
   /** Tags besides the state tags whose case and spelling `consistent-tag-names` checks. */
   knownTags: string[];
@@ -424,6 +427,7 @@ export function compileOptions(options: GovernanceOptions): ResolvedOptions {
   return {
     framework,
     testFunctions: new Set(options.testFunctions ?? framework.testFunctions),
+    fixtureImports: new Map(Object.entries(options.fixtureImports ?? {})),
     states,
     knownTags: options.knownTags ?? [],
     maxRetries: options.maxRetries ?? 2,
