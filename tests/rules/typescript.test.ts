@@ -11,6 +11,10 @@ const lifecycle = settings({
 
 tester.run('require-ticket (TypeScript syntax)', rule as never, {
   valid: [
+    ...['import type { checkoutTest as check }', 'import { type checkoutTest as check }'].map((declaration) => ({
+      code: declaration + " from './fixtures'; check.skip('refund', () => {});",
+      settings: settings({ fixtureImports: { './fixtures': ['checkoutTest'] } }),
+    })),
     {
       code: "test('fills', () => { test.skip(false as boolean); });",
       name: 'a false runtime condition remains false through a type assertion',

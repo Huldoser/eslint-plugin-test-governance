@@ -44,6 +44,7 @@ and ESLint versions that run the plugin.
   `pw.test.skip(...)` both count.
 - Fixtures made with `.extend()` or `mergeTests()` in the same file, such as
   `const test = base.extend({...})`.
+- Named fixtures listed in [`fixtureImports`](configuration.md#fixtureimports), including renamed imports.
 - Any name in `testFunctions`, for fixtures imported from your own modules. The default `['test']`
   covers the common `import { test } from './fixtures'`.
 
@@ -292,7 +293,7 @@ tag content when a tag state is enabled. String and template titles, including t
 
 These forms are not covered:
 
-- Fixtures imported under a name absent from `testFunctions`.
+- Custom fixture imports outside both `fixtureImports` and `testFunctions`.
 - A global Vitest test with only a title, which resembles a helper named `test`.
 - Cypress's @cypress/skip-test `skipOn()` and `onlyOn()`.
 - `node:test`'s `getTestContext()` inside arbitrary helper functions outside recognized test/hook bodies.

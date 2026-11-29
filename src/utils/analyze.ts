@@ -366,6 +366,7 @@ interface TestNames {
   usesModule: boolean;
   /** Names that refer to the framework's test functions, with what each one is. */
   roots: Map<string, Root>;
+  rootOf: (id: TSESTree.Identifier) => Root | undefined;
   /** Names bound to a whole framework module, as in `import * as pw`, whose `test` is `pw.test`. */
   modules: Set<string>;
   /** Names imported for the framework's runtime functions, as `pend` in `import { pending as pend }`. */
@@ -373,12 +374,18 @@ interface TestNames {
 }
 
 /** Collects the top-level names that refer to the framework's test functions or to its module. */
-function collectTestNames(sourceCode: SourceCode, framework: Framework, configured: Set<string>): TestNames {
+function collectTestNames(
+  sourceCode: SourceCode,
+  { framework, testFunctions, fixtureImports }: ResolvedOptions,
+): TestNames {
   const program = sourceCode.ast;
   /** The framework's `test` function, which is also its module when `moduleIsDefault`. */
   const testRoot = framework.defaultExport ?? TEST;
   const roots = new Map(framework.globals);
-  for (const name of configured) roots.set(name, testRoot);
+  for (const name of testFunctions) roots.set(name, testRoot);
+  const fixtureNames = new Set<string>();
+  const rootOf = (id: TSESTree.Identifier): Root | undefined =>
+    fixtureNames.has(id.name) && declaredWhere(sourceCode, id) !== 'top' ? undefined : roots.get(id.name);
   const runtime = new Map<string, RuntimeFunction>();
   const modules = new Set<string>();
   let usesModule = false;
@@ -408,7 +415,7 @@ function collectTestNames(sourceCode: SourceCode, framework: Framework, configur
   /** The test function an expression is, such as `base.extend({...})`, `mergeTests(a, b)` or `it.skip`. */
   const resolve = (node: Node): Root | undefined => {
     const target = unwrap(node);
-    if (target.type === 'Identifier') return roots.get(target.name);
+    if (target.type === 'Identifier') return rootOf(target);
     const member = moduleMember(target);
     if (member !== undefined) return framework.exports.get(member);
     if (target.type === 'MemberExpression') {
@@ -460,6 +467,14 @@ function collectTestNames(sourceCode: SourceCode, framework: Framework, configur
             bindRuntime(local, importedName(spec));
             if (root) roots.set(local, root);
             else if (importedName(spec) === 'mergeTests') mergeTests.add(local);
+          }
+        }
+      } else if (statement.importKind !== 'type') {
+        const exports = fixtureImports.get(source);
+        for (const spec of statement.specifiers) {
+          if (spec.type === 'ImportSpecifier' && spec.importKind !== 'type' && exports?.includes(importedName(spec))) {
+            fixtureNames.add(spec.local.name);
+            roots.set(spec.local.name, testRoot);
           }
         }
       }
@@ -520,7 +535,7 @@ function collectTestNames(sourceCode: SourceCode, framework: Framework, configur
       }
     }
   }
-  return { roots, modules, runtime, usesModule };
+  return { roots, rootOf, modules, runtime, usesModule };
 }
 
 /** The name a property key spells out: `test` in `{ test }`, `{ 'test': t }` or `{ ['test']: t }`. */
@@ -2018,7 +2033,7 @@ export function analyze(sourceCode: SourceCode, options: ResolvedOptions): Analy
 
 function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis {
   const { states, framework } = options;
-  const testNames = collectTestNames(sourceCode, framework, options.testFunctions);
+  const testNames = collectTestNames(sourceCode, options);
   /** Whole-module imports or requires, including constant aliases of them. */
   const moduleOf = (node: Node, seen: readonly Node[] = []): boolean => {
     const value = unwrap(node);
@@ -2053,7 +2068,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     if (isReassigned(sourceCode, root)) return undefined;
     if (framework.name === 'bun' && declaredVariable(sourceCode, root)?.defs.some((def) => def.type === 'Parameter'))
       return undefined;
-    let base = testNames.roots.get(root.name);
+    let base = testNames.rootOf(root);
     let rest = path;
     // `pw.test.skip`, or node:test's `test.describe`, whose module is also its `test` even when
     // `test` was imported by name.
@@ -2697,7 +2712,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
    * declared inside a function.
    */
   const aliasValue = (callee: Node): Node | undefined => {
-    if (callee.type !== 'Identifier' || testNames.roots.has(callee.name)) return undefined;
+    if (callee.type !== 'Identifier' || testNames.rootOf(callee)) return undefined;
     const seen = new Set<Node>();
     let value = declaredValue(sourceCode, callee);
     while (value !== undefined && !seen.has(value)) {

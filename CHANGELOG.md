@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Recognize named fixtures from configured modules with `fixtureImports`, including imports renamed at the call site.
+
 ## [0.21.0] - 2026-11-28
 
 ### Added

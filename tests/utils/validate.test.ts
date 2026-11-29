@@ -51,6 +51,7 @@ describe('options validation', () => {
       'comments.keywords[0] must be an uppercase keyword such as NEEDS-DATA (letters, digits, "-" and "_") (got "todo")',
     ],
     [{ customStates: { x: { marker: 'X' } } }, 'customStates.x.when is required'],
+    [{ fixtureImports: { './fixtures': [] } }, 'fixtureImports../fixtures must have at least 1 item'],
     [{ testFunctions: [1] }, 'testFunctions[0] must be a string (got 1)'],
     [{ testFunctions: () => ['test'] }, 'testFunctions must be an array (got a function)'],
     [{ placeholders: 'x'.repeat(60) }, `placeholders must be an array (got "${'x'.repeat(36)}...)`],
@@ -134,7 +135,7 @@ describe('options validation', () => {
 
   it('reports every problem at once', () => {
     assert.deepEqual(problems({ xyzzy: 1, allowNotes: 'no' }), [
-      'xyzzy is not a known option (expected one of: framework, testFunctions, ticket, placeholders, states, customStates, knownTags, maxRetries, checkConfigRetries, reportUnreadableRetries, allowedSpecExclusions, comments, annotations, requireTicketForConditional, ticketsFromReasons, requireReasonForConditional, allowBlankLine, allowNotes, reportUnreadableTags)',
+      'xyzzy is not a known option (expected one of: framework, testFunctions, fixtureImports, ticket, placeholders, states, customStates, knownTags, maxRetries, checkConfigRetries, reportUnreadableRetries, allowedSpecExclusions, comments, annotations, requireTicketForConditional, ticketsFromReasons, requireReasonForConditional, allowBlankLine, allowNotes, reportUnreadableTags)',
       'allowNotes must be a boolean (got "no")',
     ]);
   });
