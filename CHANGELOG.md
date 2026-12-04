@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the development toolchain, including `glob` and `cross-spawn`. No lint rules, presets or runtime dependencies changed.
+
 ## [0.22.0] - 2026-11-30
 
 ### Added
