@@ -112,7 +112,10 @@ function ticketsAsLists(options: GovernanceOptions): GovernanceOptions {
     }),
     ...(customStates && {
       customStates: Object.fromEntries(
-        Object.entries(customStates).map(([name, state]) => [name, ticketAsList(state)]),
+        Object.entries(customStates).map(([name, state]) => [
+          name,
+          typeof state === 'object' ? ticketAsList(state) : state,
+        ]),
       ),
     }),
   };

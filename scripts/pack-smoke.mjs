@@ -26,7 +26,8 @@ const npm = (args, cwd) =>
   });
 
 try {
-  const [{ filename }] = JSON.parse(npm(['pack', '--json', '--pack-destination', work], root));
+  const packed = JSON.parse(npm(['pack', '--json', '--pack-destination', work], root));
+  const [{ filename }] = Array.isArray(packed) ? packed : Object.values(packed);
   const project = path.join(work, 'sample-project');
   cpSync(path.join(root, 'tests/fixtures/sample-project'), project, { recursive: true });
   npm(

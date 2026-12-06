@@ -1,4 +1,4 @@
-import { appliesTo, commentLines, directiveOf, parseTickets } from '../utils/analyze.ts';
+import { appliesTo, commentLines, directiveOf, ownedMarkers, parseTickets } from '../utils/analyze.ts';
 import { createRule } from '../utils/create-rule.ts';
 import { compileTicketSpec } from '../utils/tickets.ts';
 
@@ -36,16 +36,31 @@ export default createRule({
     const { sourceCode } = context;
     const matcher = options.commentTicket;
 
-    // A marker directly above a test in that state belongs to require-ticket, which also reports one
-    // in the wrong case.
+    // A marker checked by require-ticket belongs to it, so it isn't reported twice. Markers on
+    // non-required states are left to require-ticket only when they carry valid tickets (so require-ticket
+    // still checks `extraText` without duplicating reports, while broken or empty comments are caught here).
+    const annotationOnly = options.annotations?.only === true && options.framework.annotations !== undefined;
     const owned = new Set<number>();
     const ownedComments = new Set<number>();
+    const claim = (keywordStart: number, commentStart: number): void => {
+      owned.add(keywordStart);
+      ownedComments.add(commentStart);
+    };
     for (const subject of analysis.subjects) {
+      for (const { state, required } of subject.states) {
+        if (!required) continue;
+        for (const marker of ownedMarkers(subject, state, annotationOnly)) {
+          claim(marker.keywordStart, marker.comment.range[0]);
+        }
+      }
       for (const marker of [...subject.markers, ...subject.regionMarkers]) {
-        const state = marker.state ?? marker.caseOf;
-        if (state && appliesTo(subject, state.name)) {
-          owned.add(marker.keywordStart);
-          ownedComments.add(marker.comment.range[0]);
+        if (
+          marker.state &&
+          appliesTo(subject, marker.state.name) &&
+          marker.tickets.length > 0 &&
+          marker.tickets.every((t) => t.result === 'ok')
+        ) {
+          claim(marker.keywordStart, marker.comment.range[0]);
         }
       }
     }
@@ -55,7 +70,7 @@ export default createRule({
     // carry its ticket in parentheses, `TODO(TRADE-123): ...`, a common style that tools also use for
     // a name, `TODO(alice)`, which is not a ticket. Some teams put a space before the parenthesis.
     const alternatives = keywords.map(escapeRegExp).join('|');
-    const keywordRe = new RegExp(`^(\\s*\\*?\\s*)(${alternatives})(?:\\s*\\(([^)]*)\\))?(?:\\s*:|(?=\\s|$))`, 'i');
+    const keywordRe = new RegExp(`^(\\s*\\*?\\s*)(${alternatives})(?:\\s*\\(([^)]*)\\)\\s*:?|\\s*:|(?=\\s|$))`, 'i');
 
     /**
      * `TODO(TRADE-1, TRADE-2): text`: the tickets are in the parentheses, and anything after them, from the

@@ -30,6 +30,8 @@ export default createRule({
   },
   create(context, analysis, options) {
     const { sourceCode } = context;
+    const reportedWrong = new Set<number>();
+    const reportedShared = new Set<string>();
     for (const subject of analysis.subjects) {
       const missing = missingStates(subject, options);
       if (missing.length === 0) continue;
@@ -37,6 +39,8 @@ export default createRule({
       const subjectName = describeSubject(subject);
 
       for (const marker of stray) {
+        if (reportedWrong.has(marker.keywordStart)) continue;
+        reportedWrong.add(marker.keywordStart);
         context.report({
           loc: marker.comment.loc,
           messageId: 'wrongMarker',
@@ -67,6 +71,9 @@ export default createRule({
       const directive = directiveOf(present.comment);
       const indent = indentOf(sourceCode, present.comment);
       for (const state of missing) {
+        const key = `${present.keywordStart}:${state.name}`;
+        if (reportedShared.has(key)) continue;
+        reportedShared.add(key);
         const tickets = present.tickets.map((t) => t.text).join(', ');
         const added = `// ${state.marker}: ${tickets}`;
         context.report({

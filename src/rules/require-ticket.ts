@@ -129,14 +129,19 @@ export default createRule({
         }
       }
       const annotationOnly = only && (subject.kind === 'test' || subject.kind === 'describe') ? only : undefined;
+      const applicableStates = options.states.filter((s) => appliesTo(subject, s.name));
       for (const { state, required, reasoned, reasonTicket } of subject.states) {
         if (!required) {
           if (options.requireReasonForConditional && reasoned === false) reportReason(subject, state);
           continue;
         }
-        // Annotations are checked whenever a ticket is needed, whatever the markers say.
+        // Annotations are checked whenever a ticket is needed, whatever the markers say. A ticket valid for
+        // another applicable state (such as a describe's skip alongside a test's tag state) is not rejected.
         for (const ticket of annotationTicketsOf(subject)) {
-          if (state.ticket.check(ticket.text) !== 'ok' && reportOnce(`annotation:${ticket.node.range[0]}`)) {
+          if (
+            applicableStates.every((s) => s.ticket.check(ticket.text) !== 'ok') &&
+            reportOnce(`annotation:${ticket.node.range[0]}`)
+          ) {
             context.report({
               node: ticket.node,
               messageId: 'invalidAnnotation',

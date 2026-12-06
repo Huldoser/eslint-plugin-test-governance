@@ -1,4 +1,4 @@
-# Require a ticket for excluded Playwright and Vitest spec files (`test-governance/require-ticket-for-spec-exclusion`)
+# Require a ticket for excluded spec files in runner configs (`test-governance/require-ticket-for-spec-exclusion`)
 
 Disabled in every [framework config](../../README.md#frameworks); enable it explicitly.
 
@@ -31,9 +31,9 @@ export default [
 
 For TypeScript configs, select their extensions and configure a [parser](../configuration.md#typescript).
 The rule checks string literals at the root and in recognized projects. It accepts a named
-`.spec` or `.test` file with a JavaScript or TypeScript extension and an optional leading `**/`.
+`.spec`, `.test`, `.cy` or `.e2e` file with a JavaScript or TypeScript extension and an optional leading `**/`.
 Directory filters, wildcard filenames, regular expressions and dynamic entries are outside the rule.
-Allowlist values match the entire written string, including any leading `**/`.
+Allowlist values match the entire written string, including any leading `**/` or `!`.
 
 <!-- example: invalid -->
 
@@ -91,6 +91,41 @@ export default {
       ...defaults,
       // EXCLUDE: EXAMPLE-123
       'integration/refund.test.ts',
+    ],
+  },
+};
+```
+
+## Other runners
+
+Enable the same rule on the selected config file for each runner with the matching `framework`:
+
+| Framework   | Configuration paths checked                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| Playwright  | Root `testIgnore` and inline `projects` `testIgnore` (string or array), including component-testing configs |
+| Vitest      | `test.exclude` and inline `test.projects` `test.exclude` arrays                                             |
+| Jest        | Root `testPathIgnorePatterns` and inline `projects` `testPathIgnorePatterns` arrays                         |
+| Cypress     | Root, `e2e` and `component` `excludeSpecPattern` (string or array)                                          |
+| WebdriverIO | Root `exclude` and inline `capabilities` `exclude` / `wdio:exclude` arrays (including `alwaysMatch`)        |
+| Mocha       | Root `ignore` and `exclude` (string or array) in `.mocharc.{js,cjs,mjs}`                                    |
+| Jasmine     | Negated `!` entries in `spec_files` arrays in `spec/support/jasmine.{mjs,js}`                               |
+
+For example, in a Cypress config, an excluded spec needs a ticket directly above it:
+
+<!-- example: invalid settings={"framework":"cypress"} -->
+
+```js
+export default { e2e: { excludeSpecPattern: ['orders/fill.cy.ts'] } };
+```
+
+<!-- example: valid settings={"framework":"cypress"} -->
+
+```js
+export default {
+  e2e: {
+    excludeSpecPattern: [
+      // EXCLUDE: EXAMPLE-123
+      'orders/fill.cy.ts',
     ],
   },
 };

@@ -59,14 +59,15 @@ each test that inherits it. It does not change the runner's configuration or off
 
 ## Supported syntax
 
-| Framework                   | Retry count                                                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Playwright                  | `test.describe.configure({ retries: 3 })`                                                                                              |
-| Jest                        | `jest.retryTimes(3)`                                                                                                                   |
-| Bun                         | `test('name', fn, { retry: 3 })` or the options-before-body form                                                                       |
-| Vitest                      | A test or describe's `{ retry: 3 }` or `{ retry: { count: 3 } }`                                                                       |
-| Mocha, Cypress, WebdriverIO | `this.retries(3)` in a suite, test or hook written as `function`, and `it('name', fn).retries(3)` or `describe('name', fn).retries(3)` |
-| Cypress                     | A test or describe's `{ retries: 3 }` or `{ retries: { runMode: 3, openMode: 0 } }`                                                    |
+| Framework                   | Retry count                                                                                                                                                                                           |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Playwright                  | `test.describe.configure({ retries: 3 })`                                                                                                                                                             |
+| Jest                        | `jest.retryTimes(3)`                                                                                                                                                                                  |
+| Bun                         | `test('name', fn, { retry: 3 })` or the options-before-body form                                                                                                                                      |
+| Vitest                      | A test or describe's `{ retry: 3 }` or `{ retry: { count: 3 } }`                                                                                                                                      |
+| Mocha, Cypress, WebdriverIO | `this.retries(3)` in a suite, test or hook written as `function`, and `it('name', fn).retries(3)` or `describe('name', fn).retries(3)` (including chained `.timeout()`/`.slow()` before `.retries()`) |
+| WebdriverIO                 | Per-test `it('name', fn, 3)` retry argument in Mocha mode                                                                                                                                             |
+| Cypress                     | A test or describe's `{ retries: 3 }` or `{ retries: { runMode: 3, openMode: 0 } }`                                                                                                                   |
 
 Cypress's run and open counts are checked separately; Vitest's `delay` is not a retry count.
 Vitest's [object form of `retry`](https://vitest.dev/api/test.html#retry) requires Vitest 4.1+.
@@ -123,11 +124,13 @@ This count meets the same limit:
 export default { retries: 2 };
 ```
 
-| Framework  | Configuration paths checked                                                               |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Playwright | Root `retries` and each inline `projects` entry's `retries`                               |
-| Vitest     | `test.retry`, including `{ count }`, and `test.projects` inline projects' `test.retry`    |
-| Cypress    | Root, `e2e` and `component` `retries`, including separate `runMode` and `openMode` counts |
+| Framework   | Configuration paths checked                                                               |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| Playwright  | Root `retries` and each inline `projects` entry's `retries`                               |
+| Vitest      | `test.retry`, including `{ count }`, and `test.projects` inline projects' `test.retry`    |
+| Cypress     | Root, `e2e` and `component` `retries`, including separate `runMode` and `openMode` counts |
+| WebdriverIO | `specFileRetries` (whole-spec retries) and `mochaOpts.retries` (per-test retries)         |
+| Mocha       | Root `retries` in `.mocharc.{js,cjs,mjs}`                                                 |
 
 For Cypress's [experimental retry strategies](https://docs.cypress.io/app/references/experiments),
 the ceiling applies to `retries.experimentalOptions.maxRetries` when either `runMode` or `openMode`
@@ -136,8 +139,10 @@ passing-attempt threshold are separate from retry counts.
 
 For WebdriverIO, enable the rule with `framework: 'webdriverio'` and `checkConfigRetries: true`
 on your WDIO config file. The named `export const config` and CommonJS `exports.config` forms
-support `specFileRetries`. This count repeats the **whole spec file**, including setup. Connection
-retry counts, delays and deferred scheduling are separate settings.
+support `specFileRetries` (which repeats the **whole spec file**, including setup) and
+`mochaOpts.retries` (which retries individual tests). Connection retry counts, delays and
+deferred scheduling are separate settings. For Mocha, enable the rule with `framework: 'mocha'`
+and `checkConfigRetries: true` on `.mocharc.{js,cjs,mjs}` to check root `retries`.
 
 <!-- example: invalid settings={"framework":"webdriverio","checkConfigRetries":true} -->
 
@@ -145,9 +150,9 @@ retry counts, delays and deferred scheduling are separate settings.
 export const config = { specFileRetries: 5 };
 ```
 
-For Playwright, Vitest and Cypress, the rule reads ESM default exports and top-level `module.exports = ...`, including readable local
+For Playwright, Vitest, Cypress and Mocha, the rule reads ESM default exports and top-level `module.exports = ...`, including readable local
 constants. It recognizes single-argument `defineConfig` calls imported from `@playwright/test`,
-`playwright/test`, `vitest/config`, `vite` or `cypress` for the selected framework, plus Vitest's
+`playwright/test`, `@playwright/experimental-ct-*`, `vitest/config`, `vite` or `cypress` for the selected framework, plus Vitest's
 `defineProject`. Named imports, namespace imports, CommonJS module imports and destructured
 `require` imports work. Vitest config functions are readable when they return an expression directly
 or contain only one return statement.

@@ -299,7 +299,9 @@ function ownOptionProblems(spec: TicketSpec, at: string): string[] {
   }
   if (spec.preset === 'pattern') {
     const { pattern, flags } = spec as { pattern?: unknown; flags?: unknown };
-    if (typeof pattern === 'string' && (flags === undefined || typeof flags === 'string')) {
+    if (pattern === undefined) {
+      problems.push(`${at}.pattern is required: the "pattern" ticket preset needs a \`pattern\` regex string`);
+    } else if (typeof pattern === 'string' && (flags === undefined || typeof flags === 'string')) {
       try {
         ticketPattern(pattern, flags);
       } catch (error) {
@@ -363,12 +365,13 @@ function crossFieldProblems(options: GovernanceOptions): string[] {
     );
   }
   for (const [name, custom] of Object.entries(options.customStates ?? {})) {
+    if ((custom as CustomState | undefined) === undefined) continue;
     if ((BUILTIN_STATE_NAMES as readonly string[]).includes(name)) {
       problems.push(
         `customStates.${name} reuses the name of the built-in "${name}" state; give it another name, or use states.${name} to change the built-in`,
       );
     }
-    problems.push(...presetProblems((custom as CustomState | undefined)?.ticket, `customStates.${name}.ticket`));
+    problems.push(...presetProblems((custom as CustomState | null)?.ticket, `customStates.${name}.ticket`));
   }
   return problems;
 }
@@ -403,6 +406,7 @@ export function compileOptions(options: GovernanceOptions): ResolvedOptions {
   }
 
   for (const [name, custom] of Object.entries(options.customStates ?? {})) {
+    if ((custom as CustomState | undefined) === undefined) continue;
     states.push({
       name,
       marker: custom.marker,

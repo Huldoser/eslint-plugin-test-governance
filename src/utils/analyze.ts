@@ -156,6 +156,8 @@ export interface TagOccurrence {
   tag: string;
   /** Where to report the tag: the text it is written in, or the name it comes from, as `Tags.NEW`. */
   node: Node;
+  /** Location override for file-level tag comments such as Vitest's `// @module-tag`. */
+  loc?: TSESTree.SourceLocation;
   /**
    * Where the tag is written in the source. Unset when it comes from a constant, or when an escape such
    * as `\u002D` comes before the tag or inside it, since the source then no longer lines up with the title.
@@ -179,8 +181,10 @@ interface StateSource {
 }
 
 export interface Subject {
-  kind: 'test' | 'describe' | 'step' | 'runtime';
+  kind: 'test' | 'describe' | 'step' | 'runtime' | 'file-tag';
   node: TSESTree.CallExpression;
+  /** Location override for subjects without a call expression, such as file-level tag comments. */
+  loc?: TSESTree.SourceLocation;
   /** The node the marker comment block sits above. */
   anchor: Node;
   parent?: Subject;
@@ -251,7 +255,7 @@ export type Evaluation =
   | { kind: 'bad-ticket'; marker: Marker; ticket: MarkerTicket };
 
 interface Chain {
-  root: TSESTree.Identifier | TSESTree.CallExpression;
+  root: TSESTree.Identifier | TSESTree.CallExpression | TSESTree.MetaProperty;
   path: string[];
   /** The first argument of each member called to build the function: `isMobile` in `test.skipIf(isMobile)`. */
   args: [member: string, argument: Node | undefined][];
@@ -319,12 +323,13 @@ function chainOf(node: Node, factories: ReadonlySet<string>): Chain | undefined 
       current = unwrap(current.object);
       continue;
     }
-    const factory =
+    const rawFactory =
       current.type === 'CallExpression'
         ? current.callee
         : current.type === 'TaggedTemplateExpression'
           ? current.tag
           : undefined;
+    const factory = rawFactory && unwrap(rawFactory);
     if (factory?.type !== 'MemberExpression') break;
     const name = memberName(factory);
     if (name === undefined || !factories.has(name)) return undefined;
@@ -332,7 +337,21 @@ function chainOf(node: Node, factories: ReadonlySet<string>): Chain | undefined 
     if (current.type === 'CallExpression') args.push([`${name}()`, current.arguments.at(0)]);
     current = unwrap(factory.object);
   }
-  return current.type === 'Identifier' || current.type === 'CallExpression' ? { root: current, path, args } : undefined;
+  return current.type === 'Identifier' || current.type === 'CallExpression' || current.type === 'MetaProperty'
+    ? { root: current, path, args }
+    : undefined;
+}
+
+/** Whether `node` is Vitest's in-source test handle `import.meta.vitest`. */
+function isImportMetaVitest(node: Node): boolean {
+  const value = unwrap(node);
+  return (
+    value.type === 'MemberExpression' &&
+    value.object.type === 'MetaProperty' &&
+    value.object.meta.name === 'import' &&
+    value.object.property.name === 'meta' &&
+    memberName(value) === 'vitest'
+  );
 }
 
 function unwrap(node: Node): Node {
@@ -351,10 +370,15 @@ function unwrap(node: Node): Node {
   return current;
 }
 
-export function isFunction(
+function asFunction(
   node: Node | undefined,
-): node is TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression {
-  return node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
+): TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression | undefined {
+  const value = node && unwrap(node);
+  return value?.type === 'ArrowFunctionExpression' || value?.type === 'FunctionExpression' ? value : undefined;
+}
+
+export function isFunction(node: Node | undefined): boolean {
+  return asFunction(node) !== undefined;
 }
 
 interface RuntimeFunction {
@@ -402,20 +426,21 @@ function collectTestNames(
    * `test.describe` is the `describe` export, since its module is also its `test`.
    */
   const memberRoot = (object: Root, name: string): Root | undefined => {
+    if (name === 'describe' && framework.playwright) return DESCRIBE;
     if (framework.defaultExport !== undefined && object === framework.defaultExport) {
       const exported = framework.exports.get(name);
       if (exported !== undefined) return exported;
     }
     const effect = framework.effects.get(name);
     if (effect !== undefined && effect.when === undefined) {
-      return { ...object, modifiers: [...object.modifiers, effect.modifier] };
+      return { ...object, modifiers: [...object.modifiers, name] };
     }
     return undefined;
   };
   /** The test function an expression is, such as `base.extend({...})`, `mergeTests(a, b)` or `it.skip`. */
   const resolve = (node: Node): Root | undefined => {
     const target = unwrap(node);
-    if (target.type === 'Identifier') return rootOf(target);
+    if (target.type === 'Identifier') return isReassigned(sourceCode, target) ? undefined : rootOf(target);
     const member = moduleMember(target);
     if (member !== undefined) return framework.exports.get(member);
     if (target.type === 'MemberExpression') {
@@ -450,12 +475,16 @@ function collectTestNames(
 
   for (const statement of program.body) {
     if (statement.type === 'ImportDeclaration') {
+      if (statement.importKind === 'type') continue;
       const source = statement.source.value;
+      const valueSpecifiers = statement.specifiers.filter(
+        (spec) => spec.type !== 'ImportSpecifier' || spec.importKind !== 'type',
+      );
       if (isOtherRunner(framework, source)) {
-        for (const spec of statement.specifiers) setOther(spec.local.name);
+        for (const spec of valueSpecifiers) setOther(spec.local.name);
       } else if (framework.ownsModule(source)) {
-        usesModule = true;
-        for (const spec of statement.specifiers) {
+        if (valueSpecifiers.length > 0 || statement.specifiers.length === 0) usesModule = true;
+        for (const spec of valueSpecifiers) {
           const local = spec.local.name;
           if (spec.type === 'ImportNamespaceSpecifier') modules.add(local);
           else if (spec.type === 'ImportDefaultSpecifier') {
@@ -469,12 +498,14 @@ function collectTestNames(
             else if (importedName(spec) === 'mergeTests') mergeTests.add(local);
           }
         }
-      } else if (statement.importKind !== 'type') {
+      } else {
         const exports = fixtureImports.get(source);
-        for (const spec of statement.specifiers) {
-          if (spec.type === 'ImportSpecifier' && spec.importKind !== 'type' && exports?.includes(importedName(spec))) {
+        const fixtureRoot = framework.exports.get('test') ?? testRoot;
+        for (const spec of valueSpecifiers) {
+          if (spec.type === 'ImportSpecifier' && exports?.includes(importedName(spec))) {
+            usesModule = true;
             fixtureNames.add(spec.local.name);
-            roots.set(spec.local.name, testRoot);
+            roots.set(spec.local.name, fixtureRoot);
           }
         }
       }
@@ -500,7 +531,11 @@ function collectTestNames(
             usesModule = true;
             modules.add(name);
             if (framework.moduleIsDefault && framework.defaultExport) roots.set(name, framework.defaultExport);
-          } else if (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init)) {
+          } else if (
+            (framework.name === 'vitest' && isImportMetaVitest(init)) ||
+            (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init))
+          ) {
+            if (framework.name === 'vitest' && isImportMetaVitest(init)) usesModule = true;
             modules.add(name);
           }
         }
@@ -508,18 +543,21 @@ function collectTestNames(
         // `const { describe } = test` and `const { skip } = it`, used as `describe.skip(...)`.
         const base = resolve(init);
         if (base !== undefined) {
+          const fromModule = init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init);
           for (const prop of declarator.id.properties) {
             if (prop.type !== 'Property' || prop.value.type !== 'Identifier') continue;
             const name = propertyName(prop);
             if (name === undefined) continue;
-            const root = name === 'describe' && framework.playwright ? DESCRIBE : memberRoot(base, name);
+            const root = memberRoot(base, name);
             if (root) roots.set(prop.value.name, root);
+            else if (fromModule && name === 'mergeTests') mergeTests.add(prop.value.name);
           }
           continue;
         }
         const source = requireSource(init);
         const ownModule =
           (source !== undefined && framework.ownsModule(source)) ||
+          (framework.name === 'vitest' && isImportMetaVitest(init)) ||
           (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init));
         if (source === undefined && !ownModule) continue;
         if (ownModule) usesModule = true;
@@ -527,9 +565,11 @@ function collectTestNames(
           if (prop.type !== 'Property' || prop.value.type !== 'Identifier') continue;
           if (source !== undefined && isOtherRunner(framework, source)) setOther(prop.value.name);
           else if (ownModule) {
-            const root = framework.exports.get(propertyName(prop) ?? '');
-            bindRuntime(prop.value.name, propertyName(prop));
+            const name = propertyName(prop);
+            const root = framework.exports.get(name ?? '');
+            bindRuntime(prop.value.name, name);
             if (root) roots.set(prop.value.name, root);
+            else if (name === 'mergeTests') mergeTests.add(prop.value.name);
           }
         }
       }
@@ -652,7 +692,7 @@ function isMutated(
       if (parent.type === 'MemberExpression' && parent.object === value) {
         depth--;
         value = parent;
-      } else if (unwrap(parent) === value) {
+      } else if (parent.type === 'ChainExpression' || unwrap(parent) === value) {
         value = parent;
       } else if (
         parent.type === 'ConditionalExpression' &&
@@ -660,6 +700,9 @@ function isMutated(
       ) {
         const selected = booleanOf(sourceCode, parent.test);
         if (selected !== undefined && (selected ? parent.alternate : parent.consequent) === value) return false;
+        if (isPrimitiveValue(sourceCode, value)) return false;
+        value = parent;
+      } else if (parent.type === 'LogicalExpression' && (parent.left === value || parent.right === value)) {
         if (isPrimitiveValue(sourceCode, value)) return false;
         value = parent;
       } else if (
@@ -694,6 +737,10 @@ function isMutated(
           ),
         );
     }
+    if (parent.type === 'AssignmentExpression' && parent.right === value && parent.left.type === 'Identifier') {
+      if (isPrimitiveValue(sourceCode, value)) return false;
+      return isMutated(sourceCode, parent.left, [...seen, variable], Math.max(1, depth));
+    }
     if (parent.type === 'CallExpression' && parent.arguments[0] === value) {
       const callee = unwrap(parent.callee);
       if (
@@ -710,7 +757,7 @@ function isMutated(
         if (depth <= 1 && methods?.has(memberName(callee) ?? '')) return true;
       }
     }
-    const member = unwrap(value);
+    const member = unwrap(value.type === 'ChainExpression' ? value.expression : value);
     if (member.type !== 'MemberExpression') return false;
     return (
       depth <= 0 &&
@@ -1177,6 +1224,7 @@ function detailKey(
   if (!prop.computed) {
     return key.type === 'Identifier' ? key.name : String((key as TSESTree.Literal).value);
   }
+  if (key.type === 'Literal' && typeof key.value === 'number') return String(key.value);
   const value = staticText(sourceCode, key, seen);
   if (value !== undefined) return value;
   unread.push(prop.key);
@@ -1253,6 +1301,12 @@ function objectDetails(
     }
     if (isPrototypeSetter(prop)) continue;
     const key = detailKey(sourceCode, prop, unread, [...path, object]);
+    if (prop.kind !== 'init') {
+      if (key === undefined) entries.clear();
+      else entries.delete(key);
+      if (prop.kind === 'get') unread.push(prop.value);
+      continue;
+    }
     if (key === undefined) entries.clear();
     else entries.set(key, prop.value);
   }
@@ -1296,7 +1350,7 @@ function staticText(sourceCode: SourceCode, node: Node, seen: readonly Node[] = 
   const target = unwrap(node);
   const own = read(target);
   if (own !== undefined) return own;
-  const constant = constantValue(sourceCode, target);
+  const constant = constantValue(sourceCode, target, seen);
   return constant === undefined ? undefined : read(unwrap(constant));
 }
 
@@ -1305,7 +1359,8 @@ function interpolationText(sourceCode: SourceCode, node: Node, seen: readonly No
   const text = staticText(sourceCode, node, seen);
   if (text !== undefined) return text;
   const target = unwrap(node);
-  const value = constantValue(sourceCode, target) ?? target;
+  const value = constantValue(sourceCode, target, seen) ?? target;
+  const path = [...seen, node];
   if (
     value.type === 'Identifier' &&
     declaredWhere(sourceCode, value) === 'global' &&
@@ -1314,13 +1369,16 @@ function interpolationText(sourceCode: SourceCode, node: Node, seen: readonly No
     return value.name;
   if (value.type === 'UnaryExpression') {
     if (value.operator === 'void') return 'undefined';
-    const argument = unwrap(value.argument);
-    if (
-      value.operator === '-' &&
-      argument.type === 'Literal' &&
-      (typeof argument.value === 'number' || typeof argument.value === 'bigint')
-    )
-      return String(-argument.value);
+    if (value.operator === '-' || value.operator === '+') {
+      const raw = unwrap(value.argument);
+      const argument = constantValue(sourceCode, raw, path) ?? raw;
+      if (argument.type === 'Literal') {
+        if (typeof argument.value === 'number') {
+          return String(value.operator === '-' ? -argument.value : argument.value);
+        }
+        if (value.operator === '-' && typeof argument.value === 'bigint') return String(-argument.value);
+      }
+    }
   }
   if (
     value.type !== 'Literal' ||
@@ -1353,9 +1411,9 @@ function annotationCarrier(
  * with the ticket under the key named by the type. Only literal text is read; a value of the right
  * type whose ticket can't be read is returned as unread, since it may carry the ticket.
  */
-function collectAnnotations(
+function collectAnnotationValues(
   sourceCode: SourceCode,
-  details: Details,
+  values: readonly Node[],
   source: { key: string; shape: 'annotation' | 'meta' },
   annotations: { type: string },
 ): Pick<TagInfo, 'annotations' | 'unreadAnnotations'> {
@@ -1428,10 +1486,22 @@ function collectAnnotations(
       }
     }
   };
-  for (const [key, value] of details.entries) {
-    if (key === source.key) readValue(value);
-  }
+  for (const value of values) readValue(value);
   return { annotations: tickets, unreadAnnotations: unread };
+}
+
+function collectAnnotations(
+  sourceCode: SourceCode,
+  details: Details,
+  source: { key: string; shape: 'annotation' | 'meta' },
+  annotations: { type: string },
+): Pick<TagInfo, 'annotations' | 'unreadAnnotations'> {
+  return collectAnnotationValues(
+    sourceCode,
+    details.entries.filter(([key]) => key === source.key).map(([, value]) => value),
+    source,
+    annotations,
+  );
 }
 
 interface TagInfo {
@@ -1544,7 +1614,16 @@ function isDeclaration(
   // node:test's `test({ skip: true }, fn)`, or `test({ name, fn })` with everything in the options.
   if (framework.optionalTitle && isObject(sourceCode, first)) return true;
   if (args.length === 1) {
-    if (members.includes('todo') || (framework.skipWithoutBody && members.includes('skip'))) return true;
+    if (
+      members.includes('todo') ||
+      members.includes('todoIf()') ||
+      (framework.skipWithoutBody &&
+        (members.includes('skip') ||
+          members.includes('skipIf()') ||
+          members.includes('runIf()') ||
+          members.includes('if()')))
+    )
+      return true;
     return (
       todoWithoutBody &&
       kind === 'test' &&
@@ -1552,7 +1631,9 @@ function isDeclaration(
     );
   }
   if (!framework.playwright) return true;
-  return isTextTitle(sourceCode, first) || args.slice(1).some(isFunction);
+  const mayBeRuntime =
+    kind === 'test' && members.length === 1 && RUNTIME_MODIFIERS.has(members[0]) && args.length === 2;
+  return !mayBeRuntime || isTextTitle(sourceCode, first) || isFunction(args[1]);
 }
 
 /** The function whose `this` a call sees: the nearest one around it that isn't an arrow function. */
@@ -1580,13 +1661,27 @@ function booleanOf(
     const argument = booleanOf(sourceCode, value.argument, path, truthiness);
     return argument === undefined ? undefined : !argument;
   }
-  if (truthiness && value.type === 'UnaryExpression' && (value.operator === '+' || value.operator === '-')) {
-    const operand = unwrap(value.argument);
-    if (
-      operand.type === 'Literal' &&
-      (typeof operand.value === 'number' || (value.operator === '-' && typeof operand.value === 'bigint'))
-    ) {
-      return Boolean(operand.value);
+  if (truthiness) {
+    if (value.type === 'Identifier' && declaredWhere(sourceCode, value) === 'global') {
+      if (value.name === 'undefined' || value.name === 'NaN') return false;
+      if (value.name === 'Infinity') return true;
+    }
+    if (value.type === 'TemplateLiteral') {
+      const text = staticText(sourceCode, value, seen);
+      return text === undefined ? undefined : text !== '';
+    }
+    if (value.type === 'UnaryExpression') {
+      if (value.operator === 'void') return false;
+      if (value.operator === '+' || value.operator === '-') {
+        const raw = unwrap(value.argument);
+        const operand = constantValue(sourceCode, raw, path) ?? raw;
+        if (
+          operand.type === 'Literal' &&
+          (typeof operand.value === 'number' || (value.operator === '-' && typeof operand.value === 'bigint'))
+        ) {
+          return Boolean(operand.value);
+        }
+      }
     }
   }
   if (value.type === 'ConditionalExpression') {
@@ -1641,18 +1736,18 @@ function configBinding(
   const own = unwrap(node);
   if (seen.includes(own)) return undefined;
   const path = [...seen, own];
-  const modules =
+  const ownsConfigModule = (source: string): boolean =>
     framework.name === 'vitest'
-      ? ['vitest/config', 'vite']
+      ? source === 'vitest/config' || source === 'vite'
       : framework.name === 'playwright'
-        ? ['@playwright/test', 'playwright/test']
-        : ['cypress'];
+        ? framework.ownsModule(source)
+        : source === 'cypress';
   const factory = (name: string | undefined): boolean =>
     name === 'defineConfig' || (framework.name === 'vitest' && name === 'defineProject');
   if (own.type === 'CallExpression') {
     const source = requireSource(own);
     return source !== undefined &&
-      modules.includes(source) &&
+      ownsConfigModule(source) &&
       own.callee.type === 'Identifier' &&
       configGlobal(sourceCode, own.callee)
       ? 'module'
@@ -1670,7 +1765,7 @@ function configBinding(
   if (
     def.type === 'ImportBinding' &&
     def.parent.type === 'ImportDeclaration' &&
-    modules.includes(def.parent.source.value)
+    ownsConfigModule(def.parent.source.value)
   ) {
     if (def.node.type === 'ImportNamespaceSpecifier') return 'module';
     return def.node.type === 'ImportSpecifier' && factory(importedName(def.node)) ? 'factory' : undefined;
@@ -1698,10 +1793,14 @@ const NO_RETRY_COUNT_KEYS = new Set<string>();
 function visitRunnerConfig(
   sourceCode: SourceCode,
   framework: Framework,
-  visit: (key: string, property: TSESTree.Property['value']) => void,
+  visit: (key: string, property: TSESTree.Property['value'], stage: 'root' | 'options' | 'capabilities') => void,
 ): void {
   /** Reads only config schema paths, never arbitrary nested application options or config callbacks. */
-  const readConfig = (node: Node, stage: 'root' | 'options' | 'projects', seen: readonly Node[] = []): void => {
+  const readConfig = (
+    node: Node,
+    stage: 'root' | 'options' | 'projects' | 'capabilities',
+    seen: readonly Node[] = [],
+  ): void => {
     const own = unwrap(node);
     const value = constantValue(sourceCode, own) ?? own;
     if (seen.includes(value)) return;
@@ -1715,32 +1814,40 @@ function visitRunnerConfig(
       if (
         argument !== undefined &&
         value.arguments.length === 1 &&
-        framework.name !== 'webdriverio' &&
+        ['playwright', 'vitest', 'cypress'].includes(framework.name) &&
         configBinding(sourceCode, value.callee, framework) === 'factory'
       )
         readConfig(argument, stage, path);
-    } else if (
-      stage === 'root' &&
-      framework.name === 'vitest' &&
-      isFunction(value) &&
-      !value.async &&
-      !value.generator
-    ) {
-      const body = value.body;
-      if (body.type !== 'BlockStatement') readConfig(body, stage, path);
-      else if (body.body.length === 1 && body.body[0].type === 'ReturnStatement' && body.body[0].argument)
-        readConfig(body.body[0].argument, stage, path);
-    } else if (stage === 'projects' && value.type === 'ArrayExpression') {
-      for (const element of value.elements) if (element !== null) readConfig(element, 'root', path);
+    } else if (stage === 'root' && framework.name === 'vitest' && isFunction(value)) {
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked by isFunction above
+      const fn = asFunction(value)!;
+      if (!fn.async && !fn.generator) {
+        const body = fn.body;
+        if (body.type !== 'BlockStatement') readConfig(body, stage, path);
+        else if (body.body.length === 1 && body.body[0].type === 'ReturnStatement' && body.body[0].argument)
+          readConfig(body.body[0].argument, stage, path);
+      }
+    } else if ((stage === 'projects' || stage === 'capabilities') && value.type === 'ArrayExpression') {
+      const next = stage === 'capabilities' ? 'capabilities' : 'root';
+      for (const element of value.elements) if (element !== null) readConfig(element, next, path);
     } else if (stage !== 'projects' && value.type === 'ObjectExpression') {
       for (const [key, property] of objectDetails(sourceCode, value, [], [], true)) {
         if (stage === 'root' && framework.name === 'vitest') {
           if (key === 'test') readConfig(property, 'options', path);
-        } else if (key === 'projects' && (framework.name === 'playwright' || framework.name === 'vitest')) {
+        } else if (
+          key === 'projects' &&
+          (framework.name === 'playwright' || framework.name === 'vitest' || framework.name === 'jest')
+        ) {
           readConfig(property, 'projects', path);
         } else if (framework.name === 'cypress' && stage === 'root' && ['e2e', 'component'].includes(key)) {
           readConfig(property, 'options', path);
-        } else visit(key, property);
+        } else if (framework.name === 'webdriverio' && stage === 'root' && key === 'mochaOpts') {
+          readConfig(property, 'options', path);
+        } else if (framework.name === 'webdriverio' && stage === 'root' && key === 'capabilities') {
+          readConfig(property, 'capabilities', path);
+        } else if (framework.name === 'webdriverio' && stage === 'capabilities' && key === 'alwaysMatch') {
+          readConfig(property, 'capabilities', path);
+        } else visit(key, property, stage);
       }
     }
   };
@@ -1786,7 +1893,17 @@ export function snapshotSuppressions(
 }
 
 /** Match one spec filename, optionally searched across directories with a leading double star. */
-const NAMED_SPEC = /^(?:\*\*\/)?(?:[^/*?{}[\]()!\\]+\/)*[^/*?{}[\]()!\\]+\.(?:spec|test)\.[cm]?[jt]sx?$/u;
+const NAMED_SPEC = /^(?:\*\*\/)?(?:[^/*?{}[\]()!\\]+\/)*[^/*?{}[\]()!\\]+\.(?:spec|test|cy|e2e)\.[cm]?[jt]sx?$/u;
+
+const SPEC_EXCLUSION_FRAMEWORKS = new Set([
+  'playwright',
+  'vitest',
+  'jest',
+  'cypress',
+  'webdriverio',
+  'mocha',
+  'jasmine',
+]);
 
 export function specExclusions(
   sourceCode: SourceCode,
@@ -1794,24 +1911,43 @@ export function specExclusions(
 ): { node: Node; comments: Comment[] }[] {
   const anchors = new Set<Node>();
   const framework = options.framework.name;
-  if (framework === 'playwright' || framework === 'vitest')
-    visitRunnerConfig(sourceCode, options.framework, (key, property) => {
-      if (key !== (framework === 'playwright' ? 'testIgnore' : 'exclude')) return;
+  if (SPEC_EXCLUSION_FRAMEWORKS.has(framework)) {
+    const allowsString = framework === 'playwright' || framework === 'cypress' || framework === 'mocha';
+    visitRunnerConfig(sourceCode, options.framework, (key, property, stage) => {
+      const matchesKey =
+        framework === 'playwright'
+          ? key === 'testIgnore'
+          : framework === 'vitest'
+            ? key === 'exclude'
+            : framework === 'jest'
+              ? key === 'testPathIgnorePatterns'
+              : framework === 'cypress'
+                ? key === 'excludeSpecPattern'
+                : framework === 'webdriverio'
+                  ? (stage === 'root' && key === 'exclude') ||
+                    (stage === 'capabilities' && (key === 'exclude' || key === 'wdio:exclude'))
+                  : framework === 'mocha'
+                    ? key === 'ignore' || key === 'exclude'
+                    : key === 'spec_files';
+      if (!matchesKey) return;
       const value = unwrap(property);
       const array = value.type === 'ArrayExpression';
-      if (!array && framework === 'vitest') return;
+      if (!array && !allowsString) return;
       for (const entry of array ? value.elements : [value]) {
         if (!entry) continue;
         const literal = unwrap(entry);
-        if (
-          literal.type === 'Literal' &&
-          typeof literal.value === 'string' &&
-          NAMED_SPEC.test(literal.value) &&
-          !options.allowedSpecExclusions.has(literal.value)
-        )
+        if (literal.type !== 'Literal' || typeof literal.value !== 'string') continue;
+        const pattern =
+          framework === 'jasmine'
+            ? literal.value.startsWith('!')
+              ? literal.value.slice(1)
+              : undefined
+            : literal.value;
+        if (pattern !== undefined && NAMED_SPEC.test(pattern) && !options.allowedSpecExclusions.has(literal.value))
           anchors.add(array ? entry : property.parent);
       }
     });
+  }
   return [...anchors].map((node) => ({ node, comments: commentBlock(sourceCode, node, options.allowBlankLine) }));
 }
 
@@ -1873,16 +2009,27 @@ const OPTION_VALUES = new Set([
  * Whether a runtime call always applies: it has no condition, or `true`, or with `notes` only a note, as
  * Vitest's `context.skip('Broker sandbox is down')`, and nothing around it makes it conditional.
  */
-function isUnconditional(sourceCode: SourceCode, call: TSESTree.CallExpression, framework: Framework): boolean {
+function isUnconditional(
+  sourceCode: SourceCode,
+  call: TSESTree.CallExpression,
+  framework: Framework,
+  stepBodies: ReadonlySet<Node>,
+): boolean {
   const first = call.arguments.at(0);
+  const playwrightReason =
+    framework.playwright &&
+    call.arguments.length === 1 &&
+    first !== undefined &&
+    (staticText(sourceCode, first) ?? '') !== '';
   const always =
     first === undefined ||
     booleanOf(sourceCode, first) === true ||
+    playwrightReason ||
     // Mocha ignores arguments; Node and Jasmine take a reason rather than a condition.
     framework.reasonArgument === undefined ||
     framework.reasonArgument === 'only' ||
     (framework.skipNotes && (isStaticText(unwrap(first)) || staticText(sourceCode, first) !== undefined));
-  return always && !isGuarded(sourceCode, call);
+  return always && !isGuarded(sourceCode, call, stepBodies);
 }
 
 /**
@@ -1923,9 +2070,10 @@ function callReason(
   const second = call.arguments.at(1);
   if (where === 'only') return first !== undefined && saysWhy(sourceCode, first);
   // Vitest's `context.skip(isMobile)` takes a condition, so only text first is a reason.
+  // Playwright 1.65+ also accepts a single string reason, as in `if (isMobile) test.skip('why')`.
   const text =
     first !== undefined && (staticText(sourceCode, first) !== undefined || unwrap(first).type === 'TemplateLiteral');
-  if (where === 'either' && text) {
+  if ((where === 'either' || call.arguments.length === 1) && text) {
     return isReasonText(sourceCode, first);
   }
   return second !== undefined && saysWhy(sourceCode, second);
@@ -1945,22 +2093,36 @@ function optionReason(sourceCode: SourceCode, node: Node): boolean {
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 /** Whether a statement can leave the enclosing body, without entering nested functions or loops. */
-function exits(statement: TSESTree.Statement): boolean {
+function exits(statement: TSESTree.Statement, inSwitch = false): boolean {
   if (
     statement.type === 'ReturnStatement' ||
     statement.type === 'ThrowStatement' ||
-    statement.type === 'BreakStatement' ||
     statement.type === 'ContinueStatement'
   )
     return true;
+  if (statement.type === 'BreakStatement') return !inSwitch || statement.label !== null;
   if (statement.type === 'IfStatement')
-    return exits(statement.consequent) || (statement.alternate !== null && exits(statement.alternate));
-  return statement.type === 'BlockStatement' && statement.body.some(exits);
+    return (
+      exits(statement.consequent, inSwitch) || (statement.alternate !== null && exits(statement.alternate, inSwitch))
+    );
+  if (statement.type === 'SwitchStatement')
+    return statement.cases.some((c) => c.consequent.some((s) => exits(s, true)));
+  if (statement.type === 'TryStatement') {
+    return (
+      exits(statement.block, inSwitch) ||
+      (statement.handler !== null && exits(statement.handler.body, inSwitch)) ||
+      (statement.finalizer !== null && exits(statement.finalizer, inSwitch))
+    );
+  }
+  return statement.type === 'BlockStatement' && statement.body.some((s) => exits(s, inSwitch));
 }
 
 /** `if (ready) return;` or `if (!ok) { throw error; }`: code after it only runs on some paths. */
 function isEarlyExit(statement: TSESTree.Statement): boolean {
   if (statement.type === 'BlockStatement') return statement.body.some(isEarlyExit);
+  if (statement.type === 'SwitchStatement')
+    return statement.cases.some((c) => c.consequent.some((s) => exits(s, true)));
+  if (statement.type === 'TryStatement') return statement.handler !== null && exits(statement.block);
   return (
     statement.type === 'IfStatement' &&
     (exits(statement.consequent) || (statement.alternate !== null && exits(statement.alternate)))
@@ -1973,13 +2135,29 @@ function isEarlyExit(statement: TSESTree.Statement): boolean {
  * `catch`, or after an early exit such as `if (ready) return;`. `if (!enabled) test.skip()` is the same as `test.skip(!enabled)`, and
  * `catch { test.skip(true, 'service is down') }` only skips when the service is down.
  */
-function isGuarded(sourceCode: SourceCode, call: TSESTree.CallExpression): boolean {
+function isGuarded(sourceCode: SourceCode, call: TSESTree.CallExpression, stepBodies: ReadonlySet<Node>): boolean {
   let child: Node = call;
-  for (let node: Node | undefined = call.parent; node && !FUNCTIONS.has(node.type); child = node, node = node.parent) {
+  for (
+    let node: Node | undefined = call.parent;
+    node && (!FUNCTIONS.has(node.type) || stepBodies.has(node));
+    child = node, node = node.parent
+  ) {
     const same = (other: Node): boolean => child.range[0] === other.range[0] && child.range[1] === other.range[1];
-    if ((node.type === 'IfStatement' || node.type === 'ConditionalExpression') && !same(node.test)) return true;
+    if (node.type === 'IfStatement' && !same(node.test)) {
+      if (booleanOf(sourceCode, node.test) === true && same(node.consequent)) continue;
+      return true;
+    }
+    if (node.type === 'ConditionalExpression' && !same(node.test)) {
+      const known = booleanOf(sourceCode, node.test);
+      if (known !== undefined && same(known ? node.consequent : node.alternate)) continue;
+      return true;
+    }
     if (node.type === 'SwitchCase' && (node.test === null || !same(node.test))) return true;
-    if (node.type === 'LogicalExpression' && same(node.right)) return true;
+    if (node.type === 'LogicalExpression' && same(node.right)) {
+      const known = booleanOf(sourceCode, node.left);
+      if ((node.operator === '&&' && known === true) || (node.operator === '||' && known === false)) continue;
+      return true;
+    }
     if (
       ((node.type === 'WhileStatement' || node.type === 'ForStatement') &&
         node.test !== null &&
@@ -2038,6 +2216,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   const moduleOf = (node: Node, seen: readonly Node[] = []): boolean => {
     const value = unwrap(node);
     if (seen.includes(value)) return false;
+    if (framework.name === 'vitest' && isImportMetaVitest(value)) return true;
     if (value.type === 'Identifier') {
       if (isReassigned(sourceCode, value)) return false;
       if (testNames.modules.has(value.name) && declaredWhere(sourceCode, value) === 'top') return true;
@@ -2047,6 +2226,8 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     const source = requireSource(value);
     return source !== undefined && framework.ownsModule(source);
   };
+  /** Parameters bound to Vitest's `test` by `describe('suite', (t) => ...)`. */
+  const describeTestParams = new Set<TSESLint.Scope.Variable>();
   /**
    * The test function a callee starts from and the members after it, such as `test` and
    * `['describe', 'skip']` for `test.describe.skip` or `pw.test.describe.skip`. Undefined when the callee
@@ -2058,16 +2239,33 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   ): { root: Root; path: string[]; args: Chain['args'] } | undefined => {
     if (chain === undefined) return undefined;
     const { root, path, args } = chain;
-    // `require('node:test').test.skip(...)`: the require call stands for the module, with its exports.
+    if (root.type === 'MetaProperty') {
+      if (framework.name !== 'vitest' || path[0] !== 'vitest' || path.length < 2) return undefined;
+      const exported = framework.exports.get(path[1]);
+      return exported === undefined ? undefined : { root: exported, path: path.slice(2), args };
+    }
+    // `require('node:test').test.skip(...)` or `require('node:test')('title', { skip: true }, fn)`.
     if (root.type !== 'Identifier') {
       const source = requireSource(root);
-      if (source === undefined || !framework.ownsModule(source) || path.length === 0) return undefined;
+      if (source === undefined || !framework.ownsModule(source)) return undefined;
+      if (path.length === 0) {
+        return framework.moduleIsDefault && framework.defaultExport
+          ? { root: framework.defaultExport, path, args }
+          : undefined;
+      }
       const exported = framework.exports.get(path[0]);
       return exported === undefined ? undefined : { root: exported, path: path.slice(1), args };
     }
     if (isReassigned(sourceCode, root)) return undefined;
     if (framework.name === 'bun' && declaredVariable(sourceCode, root)?.defs.some((def) => def.type === 'Parameter'))
       return undefined;
+    if (framework.name === 'vitest') {
+      const variable = declaredVariable(sourceCode, root);
+      if (variable !== undefined && describeTestParams.has(variable)) {
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- Vitest exports `test`
+        return { root: framework.exports.get('test')!, path, args };
+      }
+    }
     let base = testNames.rootOf(root);
     let rest = path;
     // `pw.test.skip`, or node:test's `test.describe`, whose module is also its `test` even when
@@ -2147,8 +2345,10 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       const condition = booleanOf(sourceCode, value.test);
       if (condition !== false) recordRetryCounts(value.consequent, keys, path, scope);
       if (condition !== true) recordRetryCounts(value.alternate, keys, path, scope);
-    } else if (value.type === 'ObjectExpression' && keys !== undefined) {
-      const entries = new Map(objectDetails(sourceCode, value, [], [], scope === 'cypress-config'));
+    } else if (value.type === 'ObjectExpression' && keys !== undefined && keys.size > 0) {
+      const unread: Node[] = [];
+      const entries = new Map(objectDetails(sourceCode, value, unread, [], scope === 'cypress-config'));
+      if (unread.length > 0 && ![...keys].every((key) => entries.has(key))) unreadable();
       if (scope === 'cypress-config') {
         const strategy = entries.get('experimentalStrategy');
         const settings = entries.get('experimentalOptions');
@@ -2176,10 +2376,14 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     )
       unreadable();
   };
-  if (options.checkConfigRetries && ['playwright', 'vitest', 'cypress', 'webdriverio'].includes(framework.name)) {
-    visitRunnerConfig(sourceCode, framework, (key, property) => {
+  if (
+    options.checkConfigRetries &&
+    ['playwright', 'vitest', 'cypress', 'webdriverio', 'mocha'].includes(framework.name)
+  ) {
+    visitRunnerConfig(sourceCode, framework, (key, property, stage) => {
       if (framework.name === 'webdriverio') {
-        if (key === 'specFileRetries') recordRetryCounts(property, undefined, [], 'file');
+        if (stage === 'root' && key === 'specFileRetries') recordRetryCounts(property, undefined, [], 'file');
+        else if (stage === 'options' && key === 'retries') recordRetryCounts(property);
       } else if (key === (framework.name === 'vitest' ? 'retry' : 'retries')) {
         recordRetryCounts(
           property,
@@ -2210,12 +2414,74 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     states,
   );
   const comments = allComments.filter((comment) => !commentedOut.comments.has(comment));
+  const fileTagPattern =
+    framework.name === 'vitest'
+      ? /^(\s*\*?\s*@module-tag\s+)([\w\-/]+)\b/
+      : framework.name === 'jest'
+        ? /^(\s*\*?\s*@group\s+)([\w\-/]+)\b/
+        : undefined;
+  const fileTagBlocks: { comment: Comment; block: Comment[]; tags: TagOccurrence[]; loc: TSESTree.SourceLocation }[] =
+    [];
+  const fileTagComments = new Set<Comment>();
+  if (fileTagPattern !== undefined) {
+    for (let i = 0; i < comments.length; i++) {
+      const comment = comments[i];
+      const tags: TagOccurrence[] = [];
+      let loc: TSESTree.SourceLocation | undefined;
+      for (const { text, start } of commentLines(comment)) {
+        const match = fileTagPattern.exec(text);
+        if (!match) continue;
+        const tagStart = start + match[1].length;
+        const tagEnd = tagStart + match[2].length;
+        const lineLoc = {
+          start: sourceCode.getLocFromIndex(start + text.search(/\S/)),
+          end: sourceCode.getLocFromIndex(start + text.trimEnd().length),
+        };
+        loc ??= lineLoc;
+        tags.push({ tag: `@${match[2]}`, node: sourceCode.ast, loc: lineLoc, range: [tagStart, tagEnd], plain: true });
+      }
+      if (tags.length === 0 || loc === undefined) continue;
+      const hasState = states.some((s) => s.tag !== undefined && tags.some((t) => t.tag === s.tag));
+      const block: Comment[] = [comment];
+      if (hasState) {
+        let nextLine = comment.loc.start.line;
+        for (let j = i - 1; j >= 0; j--) {
+          const prev = comments[j];
+          if (!options.allowBlankLine && nextLine - prev.loc.end.line > 1) break;
+          const before = sourceCode.getTokenBefore(prev, { includeComments: false });
+          if (before?.loc.end.line === prev.loc.start.line) break;
+          block.unshift(prev);
+          nextLine = prev.loc.start.line;
+        }
+      }
+      for (const item of block) fileTagComments.add(item);
+      fileTagBlocks.push({ comment, block, tags, loc });
+    }
+  }
+  const callComments = (call: TSESTree.CallExpression, anchor = anchorOf(call)): Comment[] => {
+    const block = commentBlock(sourceCode, anchor, options.allowBlankLine).filter(
+      (comment) => !commentedOut.comments.has(comment) && !fileTagComments.has(comment),
+    );
+    const inner =
+      call.parent.type === 'ArrowFunctionExpression' &&
+      call.parent.body.range[0] === call.range[0] &&
+      call.parent.body.range[1] === call.range[1]
+        ? call
+        : call.parent.type === 'ExpressionStatement' && call.parent !== anchor
+          ? call.parent
+          : undefined;
+    if (inner && inner.loc.start.line > anchor.loc.start.line) {
+      for (const comment of commentBlock(sourceCode, inner, options.allowBlankLine)) {
+        if (!commentedOut.comments.has(comment) && !fileTagComments.has(comment) && !block.includes(comment))
+          block.push(comment);
+      }
+    }
+    return block;
+  };
   const recordSerialGroup = (call: TSESTree.CallExpression): void => {
     serialGroups.push({
       node: call,
-      comments: commentBlock(sourceCode, anchorOf(call), options.allowBlankLine).filter(
-        (comment) => !commentedOut.comments.has(comment),
-      ),
+      comments: callComments(call),
     });
   };
   const regions = disableRegions(comments, states);
@@ -2240,6 +2506,8 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   /** States an options object can put a test in, such as `skip` for Vitest's `{ skip: true }`. */
   const optionModifiers = new Set<string>(framework.optionEffects.values());
   if (framework.retryOption !== undefined) optionModifiers.add('retry');
+  /** Bodies of Playwright `test.step(...)` callbacks, so `isGuarded` sees enclosing branches. */
+  const stepBodies = new Set<Node>();
   /** Bodies of Mocha tests and hooks written as a `function`, where `this.skip()` skips at runtime. */
   const thisBodies = new Set<Node>();
   /** Describe bodies written as a `function`, whose `this` is Mocha's suite, which `this.retries()` acts on. */
@@ -2266,8 +2534,19 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       const block = commentBlock(sourceCode, node, options.allowBlankLine);
       if (block.some((c) => !commentedOut.comments.has(c) && !regionComments.has(c) && hasText(c))) return true;
       // `if (isMobile) { // why`: a comment at the end of the line the statement starts on.
-      const first = sourceCode.getCommentsInside(node).at(0);
-      if (first?.loc.start.line === node.loc.start.line && hasText(first)) return true;
+      if (
+        sourceCode
+          .getCommentsInside(node)
+          .some(
+            (c) =>
+              c.loc.start.line === node.loc.start.line &&
+              !commentedOut.comments.has(c) &&
+              !regionComments.has(c) &&
+              hasText(c),
+          )
+      ) {
+        return true;
+      }
     }
     return false;
   };
@@ -2290,15 +2569,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     parent = stack.at(-1),
   ): Subject => {
     const anchor = anchorOf(call);
-    const block = commentBlock(sourceCode, anchor, options.allowBlankLine).filter(
-      (comment) => !commentedOut.comments.has(comment),
-    );
-    // `symbols.forEach((symbol) =>\n  // SKIP: TRADE-1\n  test.skip(...))`: the marker sits above the call itself.
-    if (call.parent.type === 'ArrowFunctionExpression' && call.parent.body === call) {
-      block.push(
-        ...commentBlock(sourceCode, call, options.allowBlankLine).filter((c) => !commentedOut.comments.has(c)),
-      );
-    }
+    const block = callComments(call, anchor);
     block.push(...(lineDirectives.get(call.loc.start.line) ?? []));
     const inRegions = regions.filter((r) => r.start <= call.range[0] && call.range[0] < r.end);
     for (const comment of [...block, ...inRegions.map((r) => r.comment)]) claimed.add(comment);
@@ -2328,7 +2599,11 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         ((framework.playwright && (state.modifier === 'skip' || state.modifier === 'fixme')) ||
           (framework.name === 'node-test' && (state.modifier === 'skip' || state.modifier === 'todo')))
       ) {
-        const argument = call.arguments.at(framework.playwright ? 1 : 0);
+        const argument = framework.playwright
+          ? call.arguments.length === 1
+            ? call.arguments[0]
+            : call.arguments.at(1)
+          : call.arguments.at(0);
         const text = argument && staticText(sourceCode, argument);
         if (argument && text !== undefined) source.reasonTicket = { node: argument, text };
       }
@@ -2430,7 +2705,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   ): Map<string, boolean> => {
     const withoutBody =
       args.length === 1 || (framework.name === 'vitest' && args.length === 2 && isObject(sourceCode, args[1]));
-    if (todoWithoutBody && kind === 'test' && withoutBody && !modifiers.has('skip')) {
+    if (todoWithoutBody && kind === 'test' && withoutBody && modifiers.get('skip') !== true) {
       modifiers.set('todo', true);
     }
     return modifiers;
@@ -2438,7 +2713,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
 
   /** Keeps the body of a test or hook written as a `function`, whose `this` can skip it, as in Mocha. */
   const addThisBody = (args: TSESTree.CallExpressionArgument[]): void => {
-    const body = args.findLast(isFunction);
+    const body = asFunction(args.findLast(isFunction));
     if (body?.type === 'FunctionExpression') thisBodies.add(body);
   };
 
@@ -2446,8 +2721,13 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
    * What a body can change the test's state with: Playwright's `testInfo`, Vitest's test context, or
    * Jasmine's `pending()`.
    */
-  const bodyInfos = (args: TSESTree.CallExpressionArgument[], path: string[], declaration = false): InfoName[] => {
-    const body = args.slice(framework.functionTitle && declaration ? 1 : 0).findLast(isFunction);
+  const bodyInfos = (
+    args: TSESTree.CallExpressionArgument[],
+    path: string[],
+    declaration = false,
+    infoParam?: number,
+  ): InfoName[] => {
+    const body = asFunction(args.slice(framework.functionTitle && declaration ? 1 : 0).findLast(isFunction));
     if (!body) return [];
     if (framework.name === 'node-test') contextBodies.set(body, stack.at(-1));
     const functions = [
@@ -2464,7 +2744,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     ];
     // `test.each(table)` passes the row to the body, and `test.for(cases)` passes it before the context.
     if (!framework.info || path.includes('each()')) return functions;
-    const param = body.params.at(framework.info.param + (path.includes('for()') ? 1 : 0));
+    const param = body.params.at((infoParam ?? framework.info.param) + (path.includes('for()') ? 1 : 0));
     return [...functions, ...infoNames(param, framework.info.methods)];
   };
 
@@ -2505,24 +2785,39 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
    * `(isCI ? describe.skip : describe)('order entry', ...)`: a test or describe whose function is picked by
    * a condition. A state that only one side has depends on the condition, like `test.skip(isCI)`.
    */
+  const registerDescribeParam = (
+    body: TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression | undefined,
+  ): void => {
+    if (framework.name !== 'vitest') return;
+    const firstParam = body?.params.at(0);
+    const paramId = firstParam?.type === 'AssignmentPattern' ? firstParam.left : firstParam;
+    if (paramId?.type === 'Identifier') {
+      const variable = declaredVariable(sourceCode, paramId);
+      if (variable) describeTestParams.add(variable);
+    }
+  };
   const pickedDeclaration = (
     call: TSESTree.CallExpression,
     picker: Node,
   ): { subject: Subject; infos: InfoName[] } | undefined => {
     const callee = unwrap(picker);
     if (callee.type !== 'ConditionalExpression') return undefined;
-    const choices = (node: Node): Declaration[] | undefined => {
+    const choices = (node: Node, seen: readonly Node[] = []): Declaration[] | undefined => {
       const value = unwrap(node);
+      if (seen.includes(value)) return undefined;
+      const next = [...seen, value];
       if (value.type === 'ConditionalExpression') {
         const condition = booleanOf(sourceCode, value.test);
-        if (condition !== undefined) return choices(condition ? value.consequent : value.alternate);
-        const yes = choices(value.consequent);
-        const no = choices(value.alternate);
+        if (condition !== undefined) return choices(condition ? value.consequent : value.alternate, next);
+        const yes = choices(value.consequent, next);
+        const no = choices(value.alternate, next);
         return yes === undefined || no === undefined ? undefined : [...yes, ...no];
       }
       const picked = target(chainOf(value, framework.factories));
       const declaration = picked && declarationOf(picked);
-      return declaration && [declaration];
+      if (declaration) return [declaration];
+      const aliased = aliasValue(value);
+      return aliased === undefined ? undefined : choices(aliased, next);
     };
     const alternatives = choices(callee);
     const args = call.arguments;
@@ -2530,13 +2825,48 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     const [first] = alternatives;
     if (!alternatives.every((choice) => choice.kind === first.kind && declares(choice, args))) return undefined;
     usesTest = true;
+    if (
+      framework.playwright &&
+      first.kind === 'describe' &&
+      alternatives.every(
+        ({ written }) =>
+          written[0] === 'serial' && (written.length === 1 || (written.length === 2 && written[1] === 'only')),
+      )
+    ) {
+      recordSerialGroup(call);
+    }
     const { details, tagInfo } = headOf(call, first.kind);
-    const branches = alternatives.map(({ members, args: conditions, todoWithoutBody }) =>
-      declarationModifiers(first.kind, args, modifiersOf(members, details.entries, conditions), todoWithoutBody),
-    );
+    const branches = alternatives.map(({ members, args: conditions, todoWithoutBody }) => {
+      const branch = declarationModifiers(
+        first.kind,
+        args,
+        modifiersOf(members, details.entries, conditions),
+        todoWithoutBody,
+      );
+      if (
+        framework.name === 'webdriverio' &&
+        first.kind === 'test' &&
+        !members.includes('only') &&
+        !members.includes('skip') &&
+        args.length >= 3 &&
+        retries(sourceCode, args[2])
+      ) {
+        branch.set('retry', true);
+      }
+      return branch;
+    });
+    if (
+      framework.name === 'webdriverio' &&
+      first.kind === 'test' &&
+      args.length >= 3 &&
+      alternatives.some(({ members }) => !members.includes('only') && !members.includes('skip'))
+    ) {
+      recordRetryCounts(args[2]);
+    }
     if (first.kind === 'test') addThisBody(args);
-    const body = args.findLast(isFunction);
+    const body = asFunction(args.findLast(isFunction));
     if (first.kind === 'describe' && body?.type === 'FunctionExpression') suiteBodies.add(body);
+    if (first.kind === 'describe') registerDescribeParam(body);
     const modifiers = new Map<string, boolean>();
     for (const modifier of new Set(branches.flatMap((branch) => [...branch.keys()]))) {
       modifiers.set(
@@ -2593,9 +2923,20 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       modifiersOf(members, details.entries, conditions),
       todoWithoutBody,
     );
+    if (
+      framework.name === 'webdriverio' &&
+      kind === 'test' &&
+      !members.includes('only') &&
+      !members.includes('skip') &&
+      args.length >= 3
+    ) {
+      recordRetryCounts(args[2]);
+      if (retries(sourceCode, args[2])) modifiers.set('retry', true);
+    }
     if (kind === 'test') addThisBody(args);
-    const body = args.findLast(isFunction);
+    const body = asFunction(args.findLast(isFunction));
     if (kind === 'describe' && body?.type === 'FunctionExpression') suiteBodies.add(body);
+    if (kind === 'describe') registerDescribeParam(body);
     return { subject: makeSubject(kind, call, modifiers, tagInfo), infos };
   };
 
@@ -2635,6 +2976,12 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     const value = unwrap(node);
     if (seen.includes(value)) return undefined;
     const path = [...seen, value];
+    if (value.type === 'ThisExpression') {
+      const owner = thisFunction(value);
+      return owner !== undefined && thisBodies.has(owner) && framework.thisMethods.size > 0
+        ? { name: 'this', methods: framework.thisMethods }
+        : undefined;
+    }
     if (value.type === 'CallExpression') {
       if (framework.name === 'node-test' && isContextGetter(value.callee)) {
         for (let parent: Node | undefined = value.parent; parent; parent = parent.parent) {
@@ -2644,6 +2991,9 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
             : undefined;
         }
         return undefined;
+      }
+      if (framework.playwright && target(chainOf(value.callee, framework.factories))?.path.join('.') === 'info') {
+        return { name: 'info', methods: RUNTIME_MODIFIERS };
       }
       const bind = unwrap(value.callee);
       if (bind.type !== 'MemberExpression' || memberName(bind) !== 'bind') return undefined;
@@ -2655,12 +3005,6 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     if (value.type === 'MemberExpression') {
       const name = memberName(value);
       if (name === undefined) return undefined;
-      if (value.object.type === 'ThisExpression') {
-        const owner = thisFunction(value);
-        return owner !== undefined && thisBodies.has(owner) && framework.thisMethods.has(name)
-          ? { name, method: name }
-          : undefined;
-      }
       const object = resolveInfo(value.object, path);
       return object?.methods?.has(name) ? { name, method: name, step: object.step, owner: object.owner } : undefined;
     }
@@ -2690,10 +3034,9 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
 
   /** node:test's `t.test('title', fn)`: a subtest declared through the context of the test around it. */
   const subtestOf = (call: TSESTree.CallExpression): { subject: Subject; infos: InfoName[] } | undefined => {
-    const { callee } = call;
+    const callee = unwrap(call.callee);
     if (!framework.subtests || callee.type !== 'MemberExpression' || memberName(callee) !== 'test') return undefined;
-    const { object } = callee;
-    if (object.type !== 'Identifier' || !resolveInfo(object)?.methods) return undefined;
+    if (!resolveInfo(callee.object)?.methods) return undefined;
     const declaration: Declaration = {
       kind: 'test',
       members: [],
@@ -2738,6 +3081,28 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   };
 
   const visitCall = (original: TSESTree.CallExpression): { subject?: Subject; infos?: InfoName[] } => {
+    if (framework.playwright && options.annotations !== undefined && framework.annotations !== undefined) {
+      const callee = unwrap(original.callee);
+      if (callee.type === 'MemberExpression' && memberName(callee) === 'push') {
+        const receiver = unwrap(callee.object);
+        if (receiver.type === 'MemberExpression' && memberName(receiver) === 'annotations') {
+          const info = resolveInfo(receiver.object);
+          if (info?.methods === RUNTIME_MODIFIERS) {
+            const owner = info.owner ?? stack.findLast((s) => s.kind === 'test' || s.kind === 'describe');
+            if (owner) {
+              const pushed = collectAnnotationValues(
+                sourceCode,
+                original.arguments.map((arg) => (arg.type === 'SpreadElement' ? arg.argument : arg)),
+                framework.annotations,
+                options.annotations,
+              );
+              owner.annotationTickets.push(...pushed.annotations);
+              owner.unreadTickets.push(...pushed.unreadAnnotations);
+            }
+          }
+        }
+      }
+    }
     if (framework.name === 'cypress') {
       const callee = unwrap(original.callee);
       const object = callee.type === 'MemberExpression' ? unwrap(callee.object) : undefined;
@@ -2768,7 +3133,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         if (returned?.type === 'Literal' && returned.value === false) {
           errorSuppressions.push({
             node: original,
-            comments: commentBlock(sourceCode, anchorOf(original), options.allowBlankLine),
+            comments: callComments(original),
           });
         }
       }
@@ -2796,8 +3161,10 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     const callee = target(chainOf(written, framework.factories));
     if (callee === undefined) {
       return (
-        subtestOf(call) ??
-        pickedDeclaration(call, written) ?? { subject: runtimeCall(call) ?? retryCall({ ...call, callee: written }) }
+        subtestOf({ ...call, callee: written }) ??
+        pickedDeclaration(call, written) ?? {
+          subject: runtimeCall(normalized) ?? retryCall({ ...call, callee: written }),
+        }
       );
     }
     usesTest = true;
@@ -2814,13 +3181,16 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       const count = entries.findLast(([key]) => key === 'retries');
       return { subject: retrySubject(call, count?.[1], 'configure') };
     }
+    if (framework.name === 'vitest' && path.length === 1 && (path[0] === 'beforeEach' || path[0] === 'aroundEach')) {
+      return { infos: bodyInfos(args, [], false, path[0] === 'aroundEach' ? 1 : 0) };
+    }
     const declaration = declarationOf(callee);
-    // Vitest's `beforeEach((context) => context.skip())` and Mocha's `before(function () { this.skip(); })`
-    // skip the tests they run for.
+    // Vitest's `beforeEach((context) => context.skip())`, `aroundEach((run, context) => ...)` and
+    // Mocha's `before(function () { this.skip(); })` skip the tests they run for.
     if (declaration === undefined) {
       if (callee.root.noContext) return { infos: [] };
       addThisBody(args);
-      return { infos: bodyInfos(args, path) };
+      return { infos: bodyInfos(args, path, false, callee.root.infoParam) };
     }
 
     if (framework.playwright) {
@@ -2829,8 +3199,9 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       const step = path.join('.');
       if ((step === 'step' || step === 'step.skip') && args.length >= 2) {
         const subject = makeSubject('step', call, modifiersOf(path.slice(1), [], callee.args), NO_TAGS);
-        const body = args[1];
-        const param = isFunction(body) ? body.params.at(0) : undefined;
+        const body = asFunction(args[1]);
+        if (body) stepBodies.add(body);
+        const param = body?.params.at(0);
         return { subject, infos: infoNames(param, STEP_INFO_METHODS, subject) };
       }
     }
@@ -2859,25 +3230,13 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
    * Mocha's `this.skip()`, node:test's `t.skip()` and `t.todo()`, and Jasmine's `pending()`.
    */
   const runtimeCall = (call: TSESTree.CallExpression): Subject | undefined => {
-    const { callee } = call;
-    const info = resolveInfo(callee);
-    if (info?.method !== undefined) {
-      const applied =
-        info.boundArgs === undefined ? call : { ...call, arguments: [...info.boundArgs, ...call.arguments] };
-      const subject = runtimeSubject(applied, info.method, info.step ?? info.owner);
-      if (subject) subject.functionName = info.runtimeFunction?.name;
-      return subject;
-    }
-    const member = unwrap(callee);
-    if (member.type !== 'MemberExpression') return undefined;
-    const name = memberName(member);
-    if (name === undefined) return undefined;
-    const object = unwrap(member.object);
-    const isTestInfo =
-      RUNTIME_MODIFIERS.has(name) &&
-      object.type === 'CallExpression' &&
-      target(chainOf(object.callee, framework.factories))?.path.join('.') === 'info';
-    return isTestInfo ? runtimeSubject(call, name) : undefined;
+    const info = resolveInfo(call.callee);
+    if (info?.method === undefined) return undefined;
+    const applied =
+      info.boundArgs === undefined ? call : { ...call, arguments: [...info.boundArgs, ...call.arguments] };
+    const subject = runtimeSubject(applied, info.method, info.step ?? info.owner);
+    if (subject) subject.functionName = info.runtimeFunction?.name;
+    return subject;
   };
 
   /**
@@ -2895,12 +3254,22 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         const ownsThis = owner !== undefined && (thisBodies.has(owner) || suiteBodies.has(owner));
         return ownsThis ? retrySubject(call, call.arguments.at(0), name) : undefined;
       }
-      if (object.type === 'CallExpression') {
-        const callee = target(chainOf(object.callee, framework.factories));
-        const declaration = callee && declarationOf(callee);
-        if (declaration && declares(declaration, object.arguments)) {
+      let base: Node = object;
+      while (base.type === 'CallExpression') {
+        const baseCallee = unwrap(base.callee);
+        if (
+          baseCallee.type === 'MemberExpression' &&
+          ['timeout', 'slow', 'retries'].includes(memberName(baseCallee) ?? '')
+        ) {
+          base = unwrap(baseCallee.object);
+          continue;
+        }
+        const targetCallee = target(chainOf(base.callee, framework.factories));
+        const declaration = targetCallee && declarationOf(targetCallee);
+        if (declaration && declares(declaration, base.arguments)) {
           return retrySubject(call, call.arguments.at(0), name);
         }
+        break;
       }
       return undefined;
     }
@@ -2912,7 +3281,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       if (value.type === 'MemberExpression') return memberName(value) === 'jest' && moduleOf(value.object);
       if (value.type !== 'Identifier' || isReassigned(sourceCode, value)) return false;
       const def = declaredVariable(sourceCode, value)?.defs.at(0);
-      if (def === undefined) return value.name === 'jest';
+      if (def === undefined) return value.name === 'jest' && configGlobal(sourceCode, value);
       if (def.type === 'ImportBinding')
         return (
           def.node.type === 'ImportSpecifier' &&
@@ -2947,13 +3316,21 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     call: TSESTree.CallExpression,
     modifier: string,
     step?: Subject,
-    always = isUnconditional(sourceCode, call, framework),
+    always = isUnconditional(sourceCode, call, framework, stepBodies),
   ): Subject | undefined => {
     if (!states.some((s) => s.modifier === modifier)) return undefined;
+    const firstArg = call.arguments.at(0);
+    if (
+      framework.playwright &&
+      call.arguments.length === 1 &&
+      firstArg !== undefined &&
+      staticText(sourceCode, firstArg) === ''
+    )
+      return undefined;
     if (
       framework.reasonArgument !== undefined &&
       framework.reasonArgument !== 'only' &&
-      booleanOf(sourceCode, call.arguments.at(0)) === false
+      booleanOf(sourceCode, firstArg) === false
     )
       return undefined;
     const subject = makeSubject(
@@ -2983,8 +3360,9 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         const title = visit.subject.node.arguments[0];
         if (framework.functionTitle && isFunction(title)) functionTitles.add(title);
         if (visit.subject.kind === 'test') {
-          for (const argument of node.arguments) {
-            if (contextBodies.has(argument)) contextBodies.set(argument, visit.subject);
+          for (const argument of visit.subject.node.arguments) {
+            const fn = asFunction(argument);
+            if (fn && contextBodies.has(fn)) contextBodies.set(fn, visit.subject);
           }
         }
       }
@@ -3004,24 +3382,63 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   };
   walk(sourceCode.ast);
 
+  if (usesTest) {
+    for (const { comment, block, tags, loc } of fileTagBlocks) {
+      for (const item of block) claimed.add(item);
+      const ownTags = new Set(tags.map((t) => t.tag));
+      const sources: StateSource[] = states.flatMap((state) =>
+        state.tag !== undefined && ownTags.has(state.tag) ? [{ state, required: true }] : [],
+      );
+      const inRegions = regions.filter((r) => r.start <= comment.range[0] && comment.range[0] < r.end);
+      for (const region of inRegions) claimed.add(region.comment);
+      subjects.push({
+        kind: 'file-tag',
+        node: sourceCode.ast as unknown as TSESTree.CallExpression,
+        loc,
+        anchor: sourceCode.ast,
+        states: sources,
+        commented: block.some((item) => !regionComments.has(item) && hasText(item)),
+        inherited: new Set(),
+        runtimeStates: new Set(),
+        tags,
+        unreadTags: [],
+        unknownStates: new Set(),
+        sharedStates: new Set(),
+        markers: block.flatMap((item) => (regionComments.has(item) ? [] : parseMarkers(item, states))),
+        regionMarkers: inRegions.flatMap((r) => r.markers),
+        annotationTickets: [],
+        unreadTickets: [],
+        dynamicTitle: false,
+      });
+    }
+  }
+
   const detachedMarkers = comments
     .filter((comment) => !claimed.has(comment))
     .flatMap((comment) => parseMarkers(comment, states))
     .filter(isStateMarker)
     .filter(
       (marker) =>
-        marker.keyword !== 'SUPPRESS' ||
-        !errorSuppressions.some((suppression) => suppression.comments.includes(marker.comment)),
+        (marker.keyword !== 'SUPPRESS' ||
+          !errorSuppressions.some((suppression) => suppression.comments.includes(marker.comment))) &&
+        (marker.keyword !== 'SERIAL' || !serialGroups.some((group) => group.comments.includes(marker.comment))),
     );
 
   const byAnchor = new Map<Node, Subject[]>();
-  for (const subject of subjects) byAnchor.set(subject.anchor, [...(byAnchor.get(subject.anchor) ?? []), subject]);
   for (const subject of subjects) {
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- every subject's anchor is a key
+    if (subject.kind === 'file-tag') continue;
+    byAnchor.set(subject.anchor, [...(byAnchor.get(subject.anchor) ?? []), subject]);
+  }
+  for (const subject of subjects) {
+    if (subject.kind === 'file-tag') continue;
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- every non-file-tag subject's anchor is a key
     for (const other of byAnchor.get(subject.anchor)!) {
       if (other === subject) continue;
       for (const marker of subject.markers) {
-        if (marker.state && appliesTo(other, marker.state.name)) subject.sharedStates.add(marker.state.name);
+        const state = marker.state ?? marker.caseOf;
+        if (state && (appliesTo(other, state.name) || other.unknownStates.has(state.name))) {
+          subject.sharedStates.add(state.name);
+        }
       }
     }
   }
@@ -3064,20 +3481,29 @@ export function appliesTo(subject: Subject, stateName: string): boolean {
  * in, then the blocks of enclosing describes that are in the same state. A runtime call can also use any
  * enclosing test or describe.
  */
-function candidateMarkers(subject: Subject, state: StateDef): Marker[] {
-  const found = [...subject.markers, ...subject.regionMarkers].filter((m) => m.state === state);
+function candidateMarkers(subject: Subject, state: StateDef, matchCase = false): Marker[] {
+  const matches = (m: Marker): boolean => (matchCase ? m.caseOf === state : m.state === state);
+  const found = [...subject.markers, ...subject.regionMarkers].filter(matches);
   let current = subject.parent;
   while (current && (subject.kind === 'runtime' || appliesTo(current, state.name))) {
-    found.push(...current.markers.filter((m) => m.state === state));
+    found.push(...current.markers.filter(matches));
     current = current.parent;
   }
   return found;
 }
 
+/** Markers inspected by `require-ticket` for `state` on `subject`. */
+export function ownedMarkers(subject: Subject, state: StateDef, annotationOnly: boolean): Marker[] {
+  if (annotationOnly && (subject.kind === 'test' || subject.kind === 'describe')) {
+    return [...subject.markers, ...subject.regionMarkers].filter((m) => m.state === state);
+  }
+  return [...candidateMarkers(subject, state), ...candidateMarkers(subject, state, true)];
+}
+
 export function evaluate(subject: Subject, state: StateDef): Evaluation {
   const markers = candidateMarkers(subject, state);
   if (markers.length === 0) {
-    const marker = [...subject.markers, ...subject.regionMarkers].find((m) => m.caseOf === state);
+    const marker = candidateMarkers(subject, state, true).at(0);
     return marker ? { kind: 'case', marker } : { kind: 'missing' };
   }
   const isValid = (m: Marker): boolean => m.tickets.length > 0 && m.tickets.every((t) => t.result === 'ok');
@@ -3192,6 +3618,7 @@ export function strayMarkers(subject: Subject, options: ResolvedOptions): StateM
  * Runtime calls such as `test.skip()` are short, so they are reported whole.
  */
 export function headLoc(subject: Subject): TSESTree.SourceLocation {
+  if (subject.loc) return subject.loc;
   const { node } = subject;
   if (subject.kind === 'runtime') return node.loc;
   // A describe, or in node:test any declaration, can start with its body or options and have no title. A
@@ -3200,13 +3627,15 @@ export function headLoc(subject: Subject): TSESTree.SourceLocation {
   const title = isFunction(first) || first.type === 'ObjectExpression' ? undefined : first;
   return {
     start: node.callee.loc.start,
-    end: (title && title.range[1] > node.callee.range[1] ? title : node.callee).loc.end,
+    end: (title && title.range[1] > node.callee.range[1] && title.range[1] <= node.range[1] ? title : node.callee).loc
+      .end,
   };
 }
 
 export function describeSubject(subject: Subject): string {
   if (subject.kind === 'describe') return 'This describe block';
   if (subject.kind === 'step') return 'This step';
+  if (subject.kind === 'file-tag') return 'This file tag';
   if (subject.kind === 'runtime') return `This ${subject.functionName ?? subject.states[0].state.modifier} call`;
   return 'This test';
 }

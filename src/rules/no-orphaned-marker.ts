@@ -38,12 +38,21 @@ export default createRule({
     for (const marker of analysis.idleRegionMarkers) {
       if (!trackedNote(marker)) markers.push({ marker, messageId: 'orphanedRegion', subject: '' });
     }
+    const anchorsWithMissing = new Set(
+      analysis.subjects
+        .filter((subject) => missingStates(subject, options).length > 0)
+        .map((subject) => subject.anchor),
+    );
+    const seen = new Set<number>();
     for (const subject of analysis.subjects) {
-      // A stray marker next to a missing one is a mismatch, reported by marker-matches-state.
-      if (missingStates(subject, options).length > 0) continue;
+      // A stray marker next to a missing one (including on a sibling sharing the same anchor) is a
+      // mismatch, reported by marker-matches-state.
+      if (anchorsWithMissing.has(subject.anchor)) continue;
       const name = describeSubject(subject).replace(/^This/, 'this');
       for (const marker of strayMarkers(subject, options)) {
-        if (!trackedNote(marker)) markers.push({ marker, messageId: 'orphaned', subject: name });
+        if (trackedNote(marker) || seen.has(marker.keywordStart)) continue;
+        seen.add(marker.keywordStart);
+        markers.push({ marker, messageId: 'orphaned', subject: name });
       }
     }
     for (const { marker, messageId, subject } of markers) {

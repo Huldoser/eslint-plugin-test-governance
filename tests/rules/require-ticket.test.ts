@@ -119,8 +119,9 @@ runRule('require-ticket', rule, {
     "test.describe('market data', () => { test.skip(({ browserName }) => browserName === 'webkit', 'n/a'); });",
     "test.describe('market data', () => { test.skip(({ browserName }) => browserName === 'webkit'); });",
     "test('places an order', async () => { test.skip(false, 'Order routing is back'); });",
-    // A skip with only a reason is a call the test makes once it is running, so it needs no ticket.
-    "test('places an order', async () => { test.skip('Broker sandbox is down'); });",
+    // In Playwright 1.65+, an empty string reason applies nothing, while a non-empty string always skips.
+    "test('places an order', async () => { test.skip(''); });",
+    "test('places an order', async () => {\n  // SKIP: TRADE-1\n  test.skip('Broker sandbox is down');\n});",
     "test('exports the trade history', async ({ page }, testInfo) => { testInfo.skip(process.env.CI === undefined); });",
     // A runtime skip under an `if`, `switch`, ternary or `&&` is conditional too.
     "test('buys shares with margin', async ({ features }) => { if (!features.marginTrading) test.skip(); });",

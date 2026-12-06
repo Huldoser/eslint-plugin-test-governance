@@ -36,7 +36,7 @@ and ESLint versions that run the plugin.
 
 ## Playwright
 
-- `test` imported from `@playwright/test`, `playwright/test` or a component-testing package such as
+- `test` imported from `@playwright/test`, `playwright/test`, `playwright-bdd` or a component-testing package such as
   `@playwright/experimental-ct-react`, including the default import, aliases such as
   `import { test as it }` or `const it = test`, and `const { test } = require('@playwright/test')`.
 - `pw.test` on the whole module, after `import * as pw from '@playwright/test'`. The default import
@@ -68,8 +68,9 @@ The rules also understand:
 - `test.describe.skip(...)` and `test.describe.fixme(...)`, including `serial` and `parallel` variants,
   and `describe.skip(...)` after `const { describe } = test`. The state covers every test inside.
 - Runtime calls inside a test, a describe or a hook such as `test.beforeEach`: `test.skip()`,
-  `test.skip(true)`, `test.fixme()`, `test.fail()`, `test.slow()`, the same methods on `testInfo`,
-  and `test.info().skip()`.
+  `test.skip(true)`, `test.skip('reason')` (Playwright 1.65+, where an empty string `''` applies nothing),
+  `test.fixme()`, `test.fail()`, `test.slow()`, the same methods on `testInfo`, `test.info().skip()`,
+  and runtime annotations pushed with `testInfo.annotations.push(...)` or `test.info().annotations.push(...)`.
 - Skipped steps: `test.step.skip('title', fn)`, and `step.skip()` on the `TestStepInfo` a step's body
   receives. Only the step is skipped, so a marker above the step or above a skipped test around it
   covers it.
@@ -92,23 +93,24 @@ The rules also understand:
 | `fail` (`// FAIL:`), off by default         | `test.failing`                                                       |
 | `retry` (`// RETRY:`), off by default       | `jest.retryTimes()`                                                  |
 | conditional skip, no ticket by default      | `(condition ? it.skip : it)(...)`                                    |
-| tags such as `@needs-review` (`// REVIEW:`) | the title                                                            |
+| tags such as `@needs-review` (`// REVIEW:`) | the title, file-level `@group` comments                              |
 
 ## Vitest
 
-- The globals `test`, `it`, `describe` and `suite`, and the same names imported or required
-  from `vitest`, including aliases and `import * as vi from 'vitest'`.
+- The globals `test`, `it`, `describe` and `suite`, the same names imported or required
+  from `vitest` (including aliases and `import * as vi from 'vitest'`), `import.meta.vitest`
+  for in-source tests, and the `test` parameter passed to a `describe` callback.
 - Vitest fixtures made with `test.extend()` in the same file.
 - Any name in `testFunctions`, which defaults to `['test', 'it']`.
 
-| State                                       | Recognized syntax                                                                                                                                                                          |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `skip` (`// SKIP:`)                         | `test.skip`, `it.skip`, `describe.skip`, `suite.skip`, `skipIf(true)`, `runIf(false)`, `{ skip: true }`, `context.skip()`, `context.skip('note')` or `skip()` in a body or in `beforeEach` |
-| `todo` (`// TODO:`)                         | `test.todo`, `describe.todo`, `{ todo: true }`                                                                                                                                             |
-| `fail` (`// FAIL:`), off by default         | `test.fails`, `{ fails: true }`                                                                                                                                                            |
-| `retry` (`// RETRY:`), off by default       | `{ retry }`                                                                                                                                                                                |
-| conditional skip, no ticket by default      | `skipIf(condition)`, `runIf(condition)`, `{ skip: condition }`, `context.skip(condition)`, `if (...) context.skip()`, `(condition ? it.skip : it)(...)`                                    |
-| tags such as `@needs-review` (`// REVIEW:`) | the title, `{ tags }`, where `'needs-review'` and `'@needs-review'` both mean `@needs-review`                                                                                              |
+| State                                       | Recognized syntax                                                                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skip` (`// SKIP:`)                         | `test.skip`, `it.skip`, `describe.skip`, `suite.skip`, `skipIf(true)`, `runIf(false)`, `{ skip: true }`, `context.skip()`, `context.skip('note')` or `skip()` in a body, `beforeEach` or `aroundEach` |
+| `todo` (`// TODO:`)                         | `test.todo`, `describe.todo`, `{ todo: true }`                                                                                                                                                        |
+| `fail` (`// FAIL:`), off by default         | `test.fails`, `{ fails: true }`                                                                                                                                                                       |
+| `retry` (`// RETRY:`), off by default       | `{ retry }`                                                                                                                                                                                           |
+| conditional skip, no ticket by default      | `skipIf(condition)`, `runIf(condition)`, `{ skip: condition }`, `context.skip(condition)`, `if (...) context.skip()`, `(condition ? it.skip : it)(...)`                                               |
+| tags such as `@needs-review` (`// REVIEW:`) | the title, `{ tags }`, file-level `// @module-tag` comments, where `'needs-review'` and `'@needs-review'` both mean `@needs-review`                                                                   |
 
 `tags` and `meta` require [Vitest 4.1+](https://vitest.dev/api/test.html#meta).
 The object retry form, `{ retry: { count: 3 } }`, also requires Vitest 4.1+;
@@ -170,9 +172,10 @@ Use the [Mocha syntax and imports](#mocha), plus the forms below.
 
 Use the [Mocha syntax and imports](#mocha), plus the forms below.
 
-| State                                       | Recognized syntax |
-| ------------------------------------------- | ----------------- |
-| tags such as `@needs-review` (`// REVIEW:`) | the title         |
+| State                                       | Recognized syntax                          |
+| ------------------------------------------- | ------------------------------------------ |
+| `retry` (`// RETRY:`), off by default       | per-test third argument `it(title, fn, n)` |
+| tags such as `@needs-review` (`// REVIEW:`) | the title                                  |
 
 ## node-test
 
