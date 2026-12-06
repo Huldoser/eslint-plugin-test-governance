@@ -30,17 +30,18 @@ export default createRule({
     function checkSpelling(occurrence: TagOccurrence): void {
       const { tag, range } = occurrence;
       // A constant used in several titles, as `` `buys ${TAG}` ``, is one place to fix, so one report.
-      const key = `${occurrence.node.range[0]}:${range?.[0]}:${tag}`;
+      const key = `${occurrence.loc?.start.line ?? occurrence.node.range[0]}:${range?.[0]}:${tag}`;
       if (spelled.has(key)) return;
       spelled.add(key);
       // A Vitest tag name is written without its `@`, so show it, and fix it, the same way.
       const written = (name: string): string => (occurrence.plain ? name.slice(1) : name);
       if (checkedTags.includes(tag)) return;
       const lower = tag.toLowerCase();
+      const target = occurrence.loc ? { loc: occurrence.loc } : { node: occurrence.node };
       const sameLetters = checkedTags.find((checked) => checked.toLowerCase() === lower);
       if (sameLetters) {
         context.report({
-          node: occurrence.node,
+          ...target,
           messageId: 'tagCase',
           data: { found: written(tag), expected: written(sameLetters) },
           fix: range && ((fixer) => fixer.replaceTextRange(range, written(sameLetters))),
@@ -49,16 +50,23 @@ export default createRule({
       }
       // A typo changes, adds, drops or swaps a letter or two. A tag that is two or more letters
       // shorter or longer, like `@unquarantined` next to `@quarantined`, is a different word.
-      const near = checkedTags.find((checked) => {
+      let near: string | undefined;
+      let bestDistance = Infinity;
+      for (const checked of checkedTags) {
         const expected = checked.toLowerCase();
-        return (
+        const distance = editDistance(lower, expected);
+        if (
           Math.abs(lower.length - expected.length) < 2 &&
-          editDistance(lower, expected) <= typoThreshold(expected.length - 1)
-        );
-      });
+          distance <= typoThreshold(expected.length - 1) &&
+          distance < bestDistance
+        ) {
+          near = checked;
+          bestDistance = distance;
+        }
+      }
       if (near) {
         context.report({
-          node: occurrence.node,
+          ...target,
           messageId: 'tagTypo',
           data: { found: written(tag), expected: written(near) },
         });

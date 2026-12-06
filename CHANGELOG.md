@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Extend `require-ticket-for-spec-exclusion` to Jest (`testPathIgnorePatterns`), Cypress (`excludeSpecPattern`), WebdriverIO (`exclude` and capability `exclude` / `wdio:exclude`), Mocha (`ignore` and `exclude`), and Jasmine (negated `!` entries in `spec_files`), including `.cy` and `.e2e` spec filenames and Playwright component-testing configs.
+- Check WebdriverIO `mochaOpts.retries` and Mocha `.mocharc` `retries` with `checkConfigRetries`, and recognize WebdriverIO per-test `it(title, fn, n)` retries in `states.retry` and `limit-retries`.
+- Recognize Playwright 1.65+ single-string `test.skip('reason')` / `test.fixme('reason')` / `test.fail('reason')` calls (ignoring empty `''`), runtime `testInfo.annotations.push(...)` / `test.info().annotations.push(...)` annotations, and `playwright-bdd` imports.
+- Recognize Vitest 4.1+ `aroundEach` hooks, `describe` callback `test` parameters, `import.meta.vitest` in-source tests, and file-level `// @module-tag` comments, as well as Jest file-level `@group` comments.
+
+### Fixed
+
+- Prevent a stack overflow on cyclic computed template keys, and handle `undefined` `customStates` entries and `BigInt` or circular option values without crashing.
+- Preserve the `fail` state on aliased or destructured `fails`, `failing` and `expectFailure` functions, and mark files using `fixtureImports` as test files even without live test calls.
+- Ignore TypeScript type-only imports (`import type`) when tracking test runner imports, unwrap TypeScript assertions on test callbacks, factories and `this` contexts, and support CommonJS and namespace-destructured `mergeTests` and `test.extend().describe`.
+- Fix `require-ticket` cross-state annotation validation, double-applied `.bind()` arguments on runtime skips, `test.info().skip()` false positives outside Playwright and alias resolution in Playwright, and `moveToAnnotation` suggestions on parenthesized titles, bound aliases and placeholder tickets.
+- Fix `require-ticket-in-comments` and `ticketedDisables` on conditional, inherited and `annotations.only` subjects and parenthesized `TODO(...)` comments followed by punctuation or nested parentheses.
+- Deduplicate shared-anchor diagnostics in `no-orphaned-marker` and `marker-matches-state`, avoid token fusion in `removeMarkerComment`, exempt `// SERIAL:` markers on `test.describe.configure({ mode: 'serial' })`, check all matching markers in `checkCommentTickets`, and pick the closest edit distance in `consistent-tag-names`.
+- Fix `isMutated` through optional chains, logical expressions and assignment aliases; ignore getter/setter accessors as static option values; handle numeric computed keys, unary template interpolations, Bun truthiness for `undefined`/`NaN`/`Infinity`/`void`/templates, `isGuarded` through `test.step` and constant/early-exit control flow, Mocha fluent `.retries()` chains, global `jest` reassignment, direct `require('node:test')(...)` calls, `node:test` subtests on `getTestContext()` / `this` / bound contexts, braceless control-flow markers, arrow-body markers on `.call`/`.apply`/`.bind`/serial/suppression calls, unread retry spreads under `reportUnreadableRetries`, Linear underscore URLs, Notion trailing slashes, wildcard leading-dot hostnames, and duplicate `pattern` flags.
+
 ## [0.22.1] - 2026-12-04
 
 ### Changed

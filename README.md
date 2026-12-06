@@ -181,7 +181,7 @@ All framework configs use the severities in [Defaults](#defaults).
 | [require-ticket-for-error-suppression](docs/rules/require-ticket-for-error-suppression.md)       | Require a ticket for blanket Cypress error suppression               |
 | [require-ticket-for-serial-groups](docs/rules/require-ticket-for-serial-groups.md)               | Require a ticket for Playwright serial groups                        |
 | [require-ticket-for-snapshot-suppression](docs/rules/require-ticket-for-snapshot-suppression.md) | Require a ticket for Playwright snapshot suppression                 |
-| [require-ticket-for-spec-exclusion](docs/rules/require-ticket-for-spec-exclusion.md)             | Require a ticket for excluded Playwright and Vitest spec files       |
+| [require-ticket-for-spec-exclusion](docs/rules/require-ticket-for-spec-exclusion.md)             | Require a ticket for excluded spec files in runner configs           |
 | [require-ticket-in-comments](docs/rules/require-ticket-in-comments.md)                           | Require FIXME and TODO comments in test files to start with a ticket |
 
 <!-- end auto-generated rules list -->

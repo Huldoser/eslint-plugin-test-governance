@@ -61,3 +61,146 @@ runRule('Vitest named spec exclusions', rule, {
     },
   ],
 });
+
+runRule('Playwright component-testing config spec exclusions', rule, {
+  valid: [
+    "import { defineConfig } from '@playwright/experimental-ct-react'; export default defineConfig({ testIgnore: [\n// EXCLUDE: EXAMPLE-12\n'order.spec.tsx'] });",
+  ],
+  invalid: [
+    {
+      code: "import { defineConfig } from '@playwright/experimental-ct-react'; export default defineConfig({ testIgnore: ['order.spec.tsx'] });",
+      errors: [missing],
+    },
+  ],
+});
+
+const jestSettings = settings({ framework: 'jest', allowedSpecExclusions: ['setup.test.ts'] });
+runRule('Jest named spec exclusions', rule, {
+  valid: [
+    {
+      code: "export default { testPathIgnorePatterns: ['/node_modules/', 'setup.test.ts', '**/*.test.ts'] };",
+      settings: jestSettings,
+    },
+    { code: "export default { testPathIgnorePatterns: 'order.test.ts' };", settings: jestSettings },
+    {
+      code: "export default { testPathIgnorePatterns: [\n// EXCLUDE: EXAMPLE-12\n'orders/fill.test.ts'] };",
+      settings: jestSettings,
+    },
+  ],
+  invalid: [
+    {
+      code: "module.exports = { testPathIgnorePatterns: ['orders/fill.test.ts'] };",
+      settings: jestSettings,
+      errors: [missing],
+    },
+    {
+      code: "export default { projects: [{ testPathIgnorePatterns: ['risk/margin.spec.ts'] }] };",
+      settings: jestSettings,
+      errors: [missing],
+    },
+  ],
+});
+
+const cypressSettings = settings({ framework: 'cypress', allowedSpecExclusions: ['setup.cy.ts'] });
+runRule('Cypress named spec exclusions', rule, {
+  valid: [
+    {
+      code: "import { defineConfig } from 'cypress'; export default defineConfig({ e2e: { excludeSpecPattern: ['setup.cy.ts', '**/*.hot-update.js'] } });",
+      settings: cypressSettings,
+    },
+    {
+      code: "export default { component: {\n// EXCLUDE: EXAMPLE-12\nexcludeSpecPattern: 'orders/ticket.cy.tsx' } };",
+      settings: cypressSettings,
+    },
+  ],
+  invalid: [
+    {
+      code: "export default { e2e: { excludeSpecPattern: 'orders/fill.cy.ts' } };",
+      settings: cypressSettings,
+      errors: [missing],
+    },
+    {
+      code: "export default { component: { excludeSpecPattern: ['**/book.cy.tsx'] } };",
+      settings: cypressSettings,
+      errors: [missing],
+    },
+  ],
+});
+
+const wdioSettings = settings({ framework: 'webdriverio', allowedSpecExclusions: ['./test/specs/setup.e2e.ts'] });
+runRule('WebdriverIO named spec exclusions', rule, {
+  valid: [
+    {
+      code: "export const config = { exclude: ['./test/specs/setup.e2e.ts', 'smoke'], capabilities: [{ 'wdio:exclude': ['legacy/**'] }] };",
+      settings: wdioSettings,
+    },
+    {
+      code: "export const config = { exclude: [\n// EXCLUDE: EXAMPLE-12\n'./test/specs/orders.e2e.ts'], capabilities: [{ alwaysMatch: { 'wdio:exclude': [\n// EXCLUDE: EXAMPLE-12\n'./test/specs/margin.spec.ts'] } }] };",
+      settings: wdioSettings,
+    },
+  ],
+  invalid: [
+    {
+      code: "export const config = { exclude: ['./test/specs/orders.e2e.ts'] };",
+      settings: wdioSettings,
+      errors: [missing],
+    },
+    {
+      code: "exports.config = { capabilities: [{ exclude: ['orders.e2e.js'] }, { alwaysMatch: { 'wdio:exclude': ['margin.spec.ts'] } }] };",
+      settings: wdioSettings,
+      errors: [missing, missing],
+    },
+  ],
+});
+
+const mochaSettings = settings({ framework: 'mocha', allowedSpecExclusions: ['test/setup.spec.js'] });
+runRule('Mocha named spec exclusions', rule, {
+  valid: [
+    {
+      code: "module.exports = { ignore: ['test/setup.spec.js', 'test/legacy/**'] };",
+      settings: mochaSettings,
+    },
+    {
+      code: "export default {\n// EXCLUDE: EXAMPLE-12\nexclude: 'test/orders.spec.mjs' };",
+      settings: mochaSettings,
+    },
+  ],
+  invalid: [
+    {
+      code: "module.exports = { ignore: 'test/orders.spec.js' };",
+      settings: mochaSettings,
+      errors: [missing],
+    },
+    {
+      code: "export default { exclude: ['test/margin.test.js'] };",
+      settings: mochaSettings,
+      errors: [missing],
+    },
+  ],
+});
+
+const jasmineSettings = settings({ framework: 'jasmine', allowedSpecExclusions: ['!setup.spec.js'] });
+runRule('Jasmine named spec exclusions', rule, {
+  valid: [
+    {
+      code: "export default { spec_files: ['**/*[sS]pec.js', 'orders.spec.js', '!setup.spec.js', '!legacy/**'] };",
+      settings: jasmineSettings,
+    },
+    {
+      code: "export default { spec_files: ['**/*.spec.js',\n// EXCLUDE: EXAMPLE-12\n'!orders.spec.js'] };",
+      settings: jasmineSettings,
+    },
+  ],
+  invalid: [
+    {
+      code: "export default { spec_files: ['**/*.spec.js', '!orders.spec.js'] };",
+      settings: jasmineSettings,
+      errors: [missing],
+    },
+    {
+      code: "module.exports = { spec_files: ['!**/margin.spec.mjs'] };",
+      settings: jasmineSettings,
+      errors: [missing],
+    },
+  ],
+});

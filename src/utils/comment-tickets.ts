@@ -18,33 +18,34 @@ export function checkCommentTickets(
   const markerPattern = new RegExp(`^\\s*\\*?\\s*${keyword}\\s*:`, 'i');
   const markerData = { marker: keyword };
   for (const { node, comments } of declarations) {
-    const lines = comments.flatMap(commentLines);
-    const marker = lines.findLast(({ text }) => markerPattern.test(text));
-    if (!marker) {
+    const markers = comments.flatMap(commentLines).filter(({ text }) => markerPattern.test(text));
+    if (markers.length === 0) {
       context.report({ node, messageId: 'missingTicket', data: { example: matcher.example } });
       continue;
     }
-    const colon = marker.text.indexOf(':');
-    const loc = {
-      start: context.sourceCode.getLocFromIndex(marker.start),
-      end: context.sourceCode.getLocFromIndex(marker.start + marker.text.length),
-    };
-    if (!marker.text.slice(0, colon).includes(keyword)) {
-      context.report({ loc, messageId: 'markerCase', data: markerData });
-      continue;
-    }
-    const { tickets, extra } = parseTickets(marker.text.slice(colon + 1), marker.start + colon + 1, matcher);
-    const bad = tickets.find((ticket) => ticket.result !== 'ok');
-    if (tickets.length === 0) {
-      context.report({ loc, messageId: 'missingTicket', data: { example: matcher.example } });
-    } else if (bad) {
-      context.report({
-        loc,
-        messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
-        data: { ticket: bad.text, expected: matcher.expected },
-      });
-    } else if (extra && !options.allowNotes) {
-      context.report({ loc, messageId: 'extraText', data: markerData });
+    for (const marker of markers) {
+      const colon = marker.text.indexOf(':');
+      const loc = {
+        start: context.sourceCode.getLocFromIndex(marker.start),
+        end: context.sourceCode.getLocFromIndex(marker.start + marker.text.length),
+      };
+      if (!marker.text.slice(0, colon).includes(keyword)) {
+        context.report({ loc, messageId: 'markerCase', data: markerData });
+        continue;
+      }
+      const { tickets, extra } = parseTickets(marker.text.slice(colon + 1), marker.start + colon + 1, matcher);
+      const bad = tickets.find((ticket) => ticket.result !== 'ok');
+      if (tickets.length === 0) {
+        context.report({ loc, messageId: 'missingTicket', data: { example: matcher.example } });
+      } else if (bad) {
+        context.report({
+          loc,
+          messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
+          data: { ticket: bad.text, expected: matcher.expected },
+        });
+      } else if (extra && !options.allowNotes) {
+        context.report({ loc, messageId: 'extraText', data: markerData });
+      }
     }
   }
 }

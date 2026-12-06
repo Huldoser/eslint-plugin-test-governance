@@ -14,6 +14,8 @@ export interface Root {
   todoWithoutBody?: true;
   /** Set for a hook whose body gets no test context, as node:test's `before` in a describe. */
   noContext?: true;
+  /** Overrides `framework.info.param` for a hook whose test context sits at a different parameter index. */
+  infoParam?: number;
 }
 
 /**
@@ -133,7 +135,7 @@ const TEST: Root = { kind: 'test', modifiers: [] };
 const DESCRIBE: Root = { kind: 'describe', modifiers: [] };
 const HOOK: Root = { kind: 'hook', modifiers: [] };
 
-const PLAYWRIGHT_MODULES = new Set(['@playwright/test', 'playwright/test']);
+const PLAYWRIGHT_MODULES = new Set(['@playwright/test', 'playwright/test', 'playwright-bdd']);
 /** Test runners besides Playwright. A name imported from one of them belongs to that runner. */
 const OTHER_RUNNERS = new Set([
   'vitest',
@@ -279,12 +281,14 @@ const vitest: Framework = {
     ['describe', DESCRIBE],
     ['suite', DESCRIBE],
     ['beforeEach', HOOK],
+    ['aroundEach', { kind: 'hook', modifiers: [], infoParam: 1 }],
   ]),
   moduleIsDefault: false,
   globals: new Map([
     ['describe', DESCRIBE],
     ['suite', DESCRIBE],
     ['beforeEach', HOOK],
+    ['aroundEach', { kind: 'hook', modifiers: [], infoParam: 1 }],
   ]),
   testFunctions: ['test', 'it'],
   testMembers: new Set(['only', 'skip', 'todo', 'fails', 'concurrent', 'sequential', ...VITEST_FACTORIES]),

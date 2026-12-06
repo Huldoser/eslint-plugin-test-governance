@@ -54,7 +54,7 @@ const JIRA_PATH_RE = /\/browse\/([A-Z][A-Z0-9_]+-\d+)\/?$/;
 // Gitea, Forgejo and Codeberg write a pull request as `/pulls/N`, GitHub as `/pull/N`.
 const GITHUB_PATH_RE = /^\/[^/]+\/[^/]+\/(?:issues|pulls?)\/(\d+)\/?$/;
 const GITLAB_PATH_RE = /^\/[^/]+(?:\/[^/]+)+\/-\/(?:issues|merge_requests|work_items)\/(\d+)\/?$/;
-const LINEAR_PATH_RE = /^\/[^/]+\/issue\/([A-Z][A-Z0-9]*-\d+)(?:\/[^/]+)?\/?$/;
+const LINEAR_PATH_RE = /^\/[^/]+\/issue\/([A-Z][A-Z0-9_]+-\d+)(?:\/[^/]+)?\/?$/;
 const AZURE_PATH_RE = /\/_workitems\/edit\/(\d+)\/?$/;
 const TRELLO_PATH_RE = /^\/c\/([A-Za-z0-9]{8})(?:\/[^/]+)?\/?$/;
 // A Notion page ID is 32 hex digits, plain or dashed as a UUID, at the end of the page's last path segment.
@@ -134,7 +134,7 @@ function hostnameOf(url: URL): string {
 function hostMatches(url: URL, host: string): boolean {
   const hostname = hostnameOf(url);
   const lower = host.toLowerCase().replace(/\.$/, '');
-  return lower.startsWith('*.') ? hostname.endsWith(lower.slice(1)) : hostname === lower;
+  return lower.startsWith('*.') ? !hostname.startsWith('.') && hostname.endsWith(lower.slice(1)) : hostname === lower;
 }
 
 function hostInList(url: URL, hosts: string[]): boolean {
@@ -198,11 +198,12 @@ function describeList(words: string, list: string[] | undefined): string {
 
 /** The regex a `pattern` spec matches whole tickets with. Throws a SyntaxError when the pattern or flags are invalid. */
 export function ticketPattern(pattern: string, flags: string | undefined): RegExp {
+  // Compiled alone with the original flags first: catches a stray `)` that would close the anchoring group
+  // and rejects invalid or duplicate flags (such as `gg`) before stripping `g` and `y`.
+  new RegExp(pattern, flags);
   // `g` and `y` make `test()` resume from the last match, so the same ticket would pass and fail
   // in turn. A ticket is matched whole, so they never change what matches; drop them.
   const kept = flags?.replace(/[gy]/g, '');
-  // Compiled alone first: a stray `)` in it would otherwise close the anchoring group and match anything.
-  new RegExp(pattern, kept);
   return new RegExp(`(?<![\\s\\S])(?:${pattern})(?![\\s\\S])`, kept);
 }
 
@@ -311,7 +312,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const peek = url.searchParams.get('p');
           if (peek !== null) return NOTION_ID_RE.test(peek) ? peek : undefined;
           if (url.searchParams.has('v')) return undefined;
-          const segment = /^\/(?:[^/]+\/)?([^/]+)$/.exec(url.pathname)?.[1];
+          const segment = /^\/(?:[^/]+\/)?([^/]+)\/?$/.exec(url.pathname)?.[1];
           if (segment === undefined) return undefined;
           return KEY_RE.test(segment) ? keyId(segment, keyOk) : NOTION_PAGE_RE.exec(segment)?.[1];
         },

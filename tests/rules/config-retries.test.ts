@@ -118,6 +118,10 @@ runRule('config retry ceilings (Playwright)', limitRetries, {
       code: "const pw = require('@playwright/test'); module.exports = pw.defineConfig({ retries: 3 });",
       errors: [excessive()],
     },
+    {
+      code: "import { defineConfig } from '@playwright/experimental-ct-react'; export default defineConfig({ retries: 3 });",
+      errors: [excessive()],
+    },
   ]),
 });
 

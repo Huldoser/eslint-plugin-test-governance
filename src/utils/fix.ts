@@ -40,7 +40,11 @@ export function removeMarkerComment(sourceCode: SourceCode, marker: Marker): TSE
       : text.length;
   const aloneOnLine =
     text.slice(lineStart, comment.range[0]).trim() === '' && text.slice(comment.range[1], lineEnd).trim() === '';
-  return { range: aloneOnLine ? [lineStart, lineEnd] : comment.range, text: '' };
+  if (aloneOnLine) return { range: [lineStart, lineEnd], text: '' };
+  const prev = text.charAt(comment.range[0] - 1);
+  const next = text.charAt(comment.range[1]);
+  const needsSpace = (/[\w$]/.test(prev) && /[\w$]/.test(next)) || (/[+\-/]/.test(prev) && prev === next);
+  return { range: comment.range, text: needsSpace ? ' ' : '' };
 }
 
 /** The line break that ends the line `comment` ends on. */
@@ -77,7 +81,15 @@ export function moveToAnnotation(
 ): ((fixer: TSESLint.RuleFixer) => TSESLint.RuleFix[]) | undefined {
   const { comment, extra } = marker;
   const tickets = marker.tickets.map((ticket) => ticket.text);
-  if (comment.type !== 'Line' || directiveOf(comment) || extra || tickets.length === 0) return undefined;
+  if (
+    comment.type !== 'Line' ||
+    directiveOf(comment) ||
+    extra ||
+    tickets.length === 0 ||
+    marker.tickets.some((ticket) => ticket.result !== 'ok')
+  ) {
+    return undefined;
+  }
   if (source.shape === 'meta' && tickets.length > 1) return undefined;
   const one = (ticket: string): string => `{ type: ${quote(type)}, description: ${quote(ticket)} }`;
   const value =
@@ -90,12 +102,17 @@ export function moveToAnnotation(
   const [title] = call.arguments;
   // Vitest's `test.skip('title')` has no second argument.
   const details = call.arguments.at(1);
+  const insideCall = (node: TSESTree.Node): boolean => node.range[0] >= call.range[0] && node.range[1] <= call.range[1];
+  if (!insideCall(title) || (details !== undefined && !insideCall(details))) return undefined;
   if (source.shape !== 'meta' && isFunction(title)) return undefined;
   const remove = removeMarkerComment(sourceCode, marker);
   if (isFunction(details)) {
     // Vitest reads a timeout or options after the function only as the third argument.
     if (call.arguments.length > 2) return undefined;
-    return (fixer) => [remove, fixer.insertTextAfter(title, `, { ${property} }`)];
+    // Insert before the separating comma so a parenthesized title like `test.skip(('a'), fn)` stays valid.
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- two arguments inside call are comma-separated
+    const comma = sourceCode.getTokenAfter(title, (token) => token.value === ',')!;
+    return (fixer) => [remove, fixer.insertTextBefore(comma, `, { ${property} }`)];
   }
   if (details?.type !== 'ObjectExpression') return undefined;
   const taken = details.properties.some(
