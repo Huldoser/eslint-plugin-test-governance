@@ -1150,3 +1150,28 @@ describe('backtracking', () => {
     });
   }
 });
+
+describe('ticket edge cases', () => {
+  it('rejects leading-dot Azure hosts, empty subdomain labels, and double-slash url roots', () => {
+    const azure = compileTicketSpec([{ preset: 'azure-devops' }], DEFAULT_PLACEHOLDERS);
+    assert.equal(azure.check('https://.visualstudio.com/_workitems/edit/4821'), 'format');
+    const jira = compileTicketSpec([{ preset: 'jira', host: '*.atlassian.net' }], DEFAULT_PLACEHOLDERS);
+    assert.equal(jira.check('https://a..atlassian.net/browse/PROJ-1'), 'format');
+    const monday = compileTicketSpec([{ preset: 'monday' }], DEFAULT_PLACEHOLDERS);
+    assert.equal(monday.check('https://a..monday.com/boards/123/pulses/456'), 'format');
+    const url = compileTicketSpec([{ preset: 'url', hosts: ['tracker.acme.io'] }], DEFAULT_PLACEHOLDERS);
+    assert.equal(url.check('https://tracker.acme.io//'), 'format');
+  });
+
+  it('matches ServiceNow prefixes independently of prefix order', () => {
+    const matcher = compileTicketSpec([{ preset: 'servicenow', prefixes: ['STRY1', 'STRY'] }], DEFAULT_PLACEHOLDERS);
+    assert.equal(matcher.check('STRY10'), 'ok');
+    assert.equal(matcher.check('STRY0'), 'placeholder');
+    assert.equal(matcher.check('NOPE'), 'format');
+  });
+
+  it('detects digit-leading zero-ID YouTrack URLs as placeholders even when filtered by projects', () => {
+    const matcher = compileTicketSpec([{ preset: 'youtrack', projects: ['KT'] }], DEFAULT_PLACEHOLDERS);
+    assert.equal(matcher.check('https://youtrack.jetbrains.com/issue/4DM-0'), 'placeholder');
+  });
+});

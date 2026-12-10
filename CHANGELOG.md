@@ -14,8 +14,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Stop file-level `@module-tag` and `@group` comment blocks from crossing code tokens, and isolate file-tag anchors in `no-orphaned-marker` so a missing ticket on one file tag does not suppress orphaned markers on another.
+- Stop file-level `@module-tag` and `@group` comment blocks from crossing code tokens, merge contiguous file-tag blocks so multi-tag markers don't report false orphans, and isolate file-tag anchors in `no-orphaned-marker`.
 - Report lowercase `skip:` markers with `markerCase` and check all matching markers in `require-ticket-for-commented-out-tests`.
+- Prevent `moveToAnnotation` from crashing or corrupting adjacent code on `.bind(null, title)(fn)` calls, and preserve spacing in `removeMarkerComment` before decimal dots and Unicode identifiers.
+- Validate sparse array holes, ignore inherited prototype properties, format `NaN`/`Infinity` accurately, and handle non-coercible objects safely in option validation.
+- Fix ticket edge cases in `azure-devops` leading-dot hosts, wildcard `..` subdomains, `url` double-slash roots, `servicenow` prefix ordering, and digit-leading zero-ID `youtrack` URLs.
+- Fix Vitest `describe.each`/`describe.for` callback parameter false positives, local `import.meta.vitest`/`require(...)` aliases, shadowed local `test` aliases, destructuring from other runners, Playwright dynamic template literal skips and `saysWhy`/`isReasonText` constant resolution, and `comments: { keywords: [], ticketedDisables: [...] }`.
+- Fix `isMutated` cyclic cache poisoning and destructuring/`for..of`/`for..in` mutation targets, `objectDetails` getter/setter and conditional no-op spreads, `booleanOf` truthiness in `!`/ternaries/control flow, `isGuarded` `if (false) {} else` and `try`/`catch`/`finally` early exits, `visitRunnerConfig` `export default function () {}` / array spreads / named re-exports / `module.exports.config`, `retries` `void 0` / negative counts / delay-only Vitest objects, and TypeScript assertions on computed property/member keys.
 - Update stale error-suppression docs and `states.fail` JSDoc to match current behavior.
 
 ## [0.23.0] - 2026-12-06

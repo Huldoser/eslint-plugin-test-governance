@@ -199,4 +199,23 @@ describe('validate', () => {
     assert.deepEqual(validate('0', { minimum: 1 }), []);
     assert.deepEqual(validate('TRADE', { required: ['preset'], additionalProperties: false }), []);
   });
+
+  it('rejects sparse arrays, inherited required keys, non-finite numbers, and non-coercible objects safely', () => {
+    const sparse = [,];
+    assert.deepEqual(validate(sparse, { type: 'array', items: { type: 'string' }, minItems: 1 }, 'knownTags'), [
+      'knownTags[0] must be a string (got undefined)',
+    ]);
+    const inherited = Object.create({ framework: 'playwright' }) as Record<string, unknown>;
+    assert.deepEqual(validate(inherited, { type: 'object', required: ['framework'], properties: { framework: {} } }), [
+      'framework is required',
+    ]);
+    assert.deepEqual(validate(NaN, { type: 'integer' }, 'maxRetries'), ['maxRetries must be an integer (got NaN)']);
+    assert.deepEqual(validate(Infinity, { type: 'integer' }, 'maxRetries'), [
+      'maxRetries must be an integer (got Infinity)',
+    ]);
+    const nullProtoBigInt = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1n });
+    assert.deepEqual(validate(nullProtoBigInt, { type: 'string' }, 'framework'), [
+      'framework must be a string (got [object Object])',
+    ]);
+  });
 });

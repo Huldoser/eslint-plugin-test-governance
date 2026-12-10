@@ -43,7 +43,10 @@ export function removeMarkerComment(sourceCode: SourceCode, marker: Marker): TSE
   if (aloneOnLine) return { range: [lineStart, lineEnd], text: '' };
   const prev = text.charAt(comment.range[0] - 1);
   const next = text.charAt(comment.range[1]);
-  const needsSpace = (/[\w$]/.test(prev) && /[\w$]/.test(next)) || (/[+\-/]/.test(prev) && prev === next);
+  const needsSpace =
+    (ID_CHAR_RE.test(prev) && ID_CHAR_RE.test(next)) ||
+    (/\d/.test(prev) && next === '.') ||
+    (/[+\-/]/.test(prev) && prev === next);
   return { range: comment.range, text: needsSpace ? ' ' : '' };
 }
 
@@ -59,6 +62,8 @@ export function indentOf(sourceCode: SourceCode, comment: TSESTree.Comment): str
   const line = sourceCode.lines[comment.loc.start.line - 1];
   return line.slice(0, line.length - line.trimStart().length);
 }
+
+const ID_CHAR_RE = /[\p{ID_Continue}$]/u;
 
 const IDENTIFIER_RE = /^[A-Za-z_$][\w$]*$/;
 
@@ -106,11 +111,11 @@ export function moveToAnnotation(
   if (!insideCall(title) || (details !== undefined && !insideCall(details))) return undefined;
   if (source.shape !== 'meta' && isFunction(title)) return undefined;
   const remove = removeMarkerComment(sourceCode, marker);
-  if (isFunction(details)) {
+  if (details !== undefined && isFunction(details)) {
     // Vitest reads a timeout or options after the function only as the third argument.
-    if (call.arguments.length > 2) return undefined;
+    if (call.arguments.length > 2 || title.parent !== details.parent) return undefined;
     // Insert before the separating comma so a parenthesized title like `test.skip(('a'), fn)` stays valid.
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- two arguments inside call are comma-separated
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- two arguments in the same list are comma-separated
     const comma = sourceCode.getTokenAfter(title, (token) => token.value === ',')!;
     return (fixer) => [remove, fixer.insertTextBefore(comma, `, { ${property} }`)];
   }

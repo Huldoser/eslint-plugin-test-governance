@@ -51,15 +51,19 @@ const toJson: (value: unknown) => string | undefined = JSON.stringify;
 
 function show(value: unknown): string {
   if (typeof value === 'function') return 'a function';
-  // JSON shows a regex as `{}`, and throws on BigInt or circular references.
+  // JSON shows a regex as `{}`, non-finite numbers as `null`, and throws on BigInt or circular references.
   let text: string;
-  if (value instanceof RegExp) {
+  if (value instanceof RegExp || (typeof value === 'number' && !Number.isFinite(value))) {
     text = String(value);
   } else {
     try {
       text = toJson(value) ?? String(value);
     } catch {
-      text = String(value);
+      try {
+        text = String(value);
+      } catch {
+        text = Object.prototype.toString.call(value);
+      }
     }
   }
   return text.length > 40 ? `${text.slice(0, 37)}...` : text;
@@ -126,7 +130,11 @@ export function validate(value: unknown, schema: Schema, path = ''): string[] {
       problems.push(`${label} must have at least ${schema.minItems} item${schema.minItems === 1 ? '' : 's'}`);
     }
     const { items } = schema;
-    if (items) value.forEach((item, index) => problems.push(...validate(item, items, join(path, index))));
+    if (items) {
+      for (let index = 0; index < value.length; index++) {
+        problems.push(...validate(value[index], items, join(path, index)));
+      }
+    }
     return problems;
   }
 
@@ -136,7 +144,7 @@ export function validate(value: unknown, schema: Schema, path = ''): string[] {
     const known = Object.keys(properties);
     const problems: string[] = [];
     for (const key of schema.required ?? []) {
-      if (object[key] !== undefined) continue;
+      if (Object.hasOwn(object, key) && object[key] !== undefined) continue;
       const hint = properties[key].requiredHint;
       problems.push(`${join(path, key)} is required${hint ? `: ${hint}` : ''}`);
     }
