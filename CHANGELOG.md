@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-10
+
 ### Added
 
 - Extend `ticketsFromReasons` to Playwright runtime `fail` and two-argument `slow`, Vitest `context.skip`, and Jasmine `pending` / `notApplicable`.
@@ -847,7 +849,8 @@ First release.
 - Support for ESLint 9 and 10 flat config, JavaScript and TypeScript test files, `.extend()`
   fixtures, describe blocks, runtime skips and tags in titles or the `tag` option.
 
-[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.21.0...v0.22.0
