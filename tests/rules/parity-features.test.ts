@@ -7,7 +7,7 @@ import limitRetries from '../../src/rules/limit-retries.ts';
 import markerMatchesState from '../../src/rules/marker-matches-state.ts';
 import noOrphanedMarker from '../../src/rules/no-orphaned-marker.ts';
 import requireTicket from '../../src/rules/require-ticket.ts';
-import { runRule, withOptions } from '../helpers.ts';
+import { runRule, settings, withOptions } from '../helpers.ts';
 
 const missing = (state = 'skip', marker = 'SKIP', subject = 'This test') => ({
   messageId: 'missingMarker' as const,
@@ -218,6 +218,10 @@ runRule('file tags interact cleanly with marker-matches-state & no-orphaned-mark
 runRule('file tag markers are not flagged as orphaned on adjacent tests', noOrphanedMarker, {
   valid: withOptions({ framework: 'vitest', ...quarantined }, [
     "// QUARANTINED: TRADE-1\n// @module-tag quarantined\ntest('fills an order', () => {});",
+    {
+      code: "// QUARANTINED: TRADE-1\n\n// @module-tag quarantined\ntest('fills an order', () => {});",
+      settings: settings({ framework: 'vitest', allowBlankLine: true, ...quarantined }),
+    },
   ]),
   invalid: withOptions({ framework: 'vitest', ...quarantined }, [
     {
@@ -231,6 +235,56 @@ runRule('file tag markers are not flagged as orphaned on adjacent tests', noOrph
         },
       ],
     },
+    {
+      name: 'does not jump across code tokens to attach a marker to a later file tag',
+      code: "// QUARANTINED: TRADE-1\nimport { test } from 'vitest';\n// @module-tag quarantined\ntest('fills an order', () => {});",
+      settings: settings({ framework: 'vitest', allowBlankLine: true, ...quarantined }),
+      errors: [
+        {
+          messageId: 'detached',
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'removeMarker',
+              output: "import { test } from 'vitest';\n// @module-tag quarantined\ntest('fills an order', () => {});",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'does not silence orphaned markers on a second file tag when an earlier file tag misses a ticket',
+      code: "// @module-tag quarantined\nimport { test } from 'vitest';\n// SKIP: TRADE-1\n// QUARANTINED: TRADE-2\n// @module-tag quarantined\ntest('fills an order', () => {});",
+      errors: [
+        {
+          messageId: 'orphaned',
+          line: 3,
+          suggestions: [
+            {
+              messageId: 'removeMarker',
+              output:
+                "// @module-tag quarantined\nimport { test } from 'vitest';\n// QUARANTINED: TRADE-2\n// @module-tag quarantined\ntest('fills an order', () => {});",
+            },
+          ],
+        },
+      ],
+    },
+  ]),
+});
+
+runRule('file-tag comment blocks stop at code tokens (require-ticket)', requireTicket, {
+  valid: withOptions({ framework: 'vitest', allowBlankLine: true, ...quarantined }, [
+    "// QUARANTINED: TRADE-1\n\n// @module-tag quarantined\ntest('fills an order', () => {});",
+  ]),
+  invalid: withOptions({ framework: 'vitest', allowBlankLine: true, ...quarantined }, [
+    {
+      code: "// QUARANTINED: TRADE-1\nimport { test } from 'vitest';\n// @module-tag quarantined\ntest('fills an order', () => {});",
+      errors: [{ messageId: 'missingMarker', line: 3 }],
+    },
+    {
+      code: "// QUARANTINED: TRADE-1\nconst x = 1; // @module-tag quarantined\ntest('fills an order', () => {});",
+      errors: [{ messageId: 'missingMarker', line: 2 }],
+    },
   ]),
 });
 
@@ -243,9 +297,7 @@ runRule('WebdriverIO per-test retries (require-ticket)', requireTicket, {
   ]),
   invalid: withOptions({ framework: 'webdriverio', states: { retry: true } }, [
     { code: "it('fills an order', () => {}, 2);", errors: [missing('retry', 'RETRY')] },
-    { code: "(cond ? it : it.skip)('fills an order', () => {}, 2);", errors: [] }.errors.length
-      ? { code: '', errors: [] }
-      : { code: "(cond ? it : it)('fills an order', () => {}, 2);", errors: [missing('retry', 'RETRY')] },
+    { code: "(cond ? it : it)('fills an order', () => {}, 2);", errors: [missing('retry', 'RETRY')] },
   ]),
 });
 

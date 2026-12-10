@@ -804,16 +804,55 @@ runRule('require-ticket', rule, {
     },
     {
       code: "// skip: TRADE-1\ntest.skip('places an order', async () => {});",
-      errors: [{ messageId: 'markerCase', data: { marker: 'SKIP', found: 'skip' }, line: 1 }],
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'SKIP', found: 'skip' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SKIP' },
+              output: "// SKIP: TRADE-1\ntest.skip('places an order', async () => {});",
+            },
+          ],
+        },
+      ],
     },
     {
       code: "// Fixme: TRADE-1\ntest.fixme('places an order', async () => {});",
-      errors: [{ messageId: 'markerCase', data: { marker: 'FIXME', found: 'Fixme' } }],
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'FIXME', found: 'Fixme' },
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'FIXME' },
+              output: "// FIXME: TRADE-1\ntest.fixme('places an order', async () => {});",
+            },
+          ],
+        },
+      ],
     },
     // In an `eslint-disable` region, for every test it covers.
     {
       code: "/* eslint-disable no-console -- skip: TRADE-1 */\ntest.skip('places an order', async () => {});\ntest.skip('cancels an order', async () => {});",
-      errors: [{ messageId: 'markerCase', data: { marker: 'SKIP', found: 'skip' }, line: 1 }],
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'SKIP', found: 'skip' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SKIP' },
+              output:
+                "/* eslint-disable no-console -- SKIP: TRADE-1 */\ntest.skip('places an order', async () => {});\ntest.skip('cancels an order', async () => {});",
+            },
+          ],
+        },
+      ],
     },
     // A blank line breaks the block.
     {

@@ -2,7 +2,7 @@
 
 Disabled in every [framework config](../../README.md#frameworks); enable it explicitly.
 
-Reports problems without fixes.
+Offers editor suggestions; these do not run with `--fix`.
 
 <!-- end auto-generated rule header -->
 

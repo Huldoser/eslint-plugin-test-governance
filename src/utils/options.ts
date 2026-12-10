@@ -49,7 +49,10 @@ export interface GovernanceOptions {
    * still need them.
    */
   testFunctions?: string[];
-  /** Named fixture exports keyed by the exact module specifier in an ES import. */
+  /**
+   * Fixture exports keyed by the exact module specifier in an ES import or CommonJS `require`.
+   * Use `'default'` to match a default import or `const test = require('...')`.
+   */
   fixtureImports?: Record<string, string[]>;
   /** Accepted ticket formats. Defaults to `{ preset: 'any' }`. */
   ticket?: TicketSpec | TicketSpec[];
@@ -62,7 +65,7 @@ export interface GovernanceOptions {
   /**
    * Turns native runner states on or off, renames their marker, or gives them their own ticket format.
    * `skip`, `fixme` and `todo` are on by default, `fail`, `slow` and `retry` off. `fixme` and `slow` exist only in Playwright,
-   * `todo` in every framework but Playwright, `fail` in Playwright, Jest, Vitest and node:test, and `retry` in every
+   * `todo` in every framework but Playwright, `fail` in Playwright, Jest, Vitest, node:test and Bun, and `retry` in every
    * framework but node:test and Jasmine.
    */
   states?: Partial<Record<BuiltinStateName, boolean | StateOverride>>;
@@ -83,7 +86,7 @@ export interface GovernanceOptions {
   allowedSpecExclusions?: string[];
   /** Require a ticket for conditional skips such as `test.skip(browserName === 'webkit')`. */
   requireTicketForConditional?: boolean;
-  /** Accept a ticket prefix in readable Playwright or node:test runtime skip reasons when no marker or annotation supplies one. */
+  /** Accept a ticket prefix in readable Playwright, Vitest, node:test or Jasmine runtime skip/state reasons when no marker or annotation supplies one. */
   ticketsFromReasons?: boolean;
   /**
    * Require a reason for conditional skips, without a ticket: a comment above the skip, or the reason the

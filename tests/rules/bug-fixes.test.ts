@@ -222,7 +222,19 @@ runRule('cyclic template key, aliased fail states, fixtureImports, mergeTests, a
     },
     {
       code: "// skip: TRADE-1\ntest('orders', () => { test.skip(); });",
-      errors: [{ messageId: 'markerCase', line: 1 }],
+      errors: [
+        {
+          messageId: 'markerCase',
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SKIP' },
+              output: "// SKIP: TRADE-1\ntest('orders', () => { test.skip(); });",
+            },
+          ],
+        },
+      ],
     },
     ...withOptions({ framework: 'mocha' }, [
       { code: "it('b', function () { const self = this; self.skip(); });", errors: [{ messageId: 'missingMarker' }] },

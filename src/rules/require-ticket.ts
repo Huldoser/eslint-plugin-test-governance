@@ -11,7 +11,7 @@ import {
   type Subject,
 } from '../utils/analyze.ts';
 import { createRule } from '../utils/create-rule.ts';
-import { moveToAnnotation } from '../utils/fix.ts';
+import { keywordRange, moveToAnnotation } from '../utils/fix.ts';
 
 export default createRule({
   meta: {
@@ -35,6 +35,7 @@ export default createRule({
       invalidTicket: "'{{ticket}}' is not a valid ticket for the '{{state}}' state. Expected {{expected}}.",
       placeholderTicket: "'{{ticket}}' is a placeholder, not a real ticket. Link the ticket that tracks this test.",
       markerCase: 'Write the marker keyword in uppercase: `{{marker}}:` instead of `{{found}}:`.',
+      uppercaseMarker: 'Change to `{{marker}}:`.',
       extraText:
         'Only ticket IDs are allowed after `{{marker}}:`, separated by commas. Put details in the ticket instead of `{{text}}`.',
       removeExtraText: 'Remove `{{text}}`.',
@@ -199,6 +200,13 @@ export default createRule({
               loc: result.marker.comment.loc,
               messageId: 'markerCase',
               data: { marker: state.marker, found: result.marker.keyword },
+              suggest: [
+                {
+                  messageId: 'uppercaseMarker',
+                  data: { marker: state.marker },
+                  fix: (fixer) => fixer.replaceTextRange(keywordRange(result.marker), state.marker),
+                },
+              ],
             });
             break;
           case 'no-ticket':

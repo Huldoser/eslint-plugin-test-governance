@@ -44,7 +44,7 @@ and ESLint versions that run the plugin.
   `pw.test.skip(...)` both count.
 - Fixtures made with `.extend()` or `mergeTests()` in the same file, such as
   `const test = base.extend({...})`.
-- Named fixtures listed in [`fixtureImports`](configuration.md#fixtureimports), including renamed imports.
+- Fixtures listed in [`fixtureImports`](configuration.md#fixtureimports), including renamed, `'default'` and CommonJS `require` imports.
 - Any name in `testFunctions`, for fixtures imported from your own modules. The default `['test']`
   covers the common `import { test } from './fixtures'`.
 

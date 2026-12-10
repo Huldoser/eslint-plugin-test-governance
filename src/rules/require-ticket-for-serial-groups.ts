@@ -9,6 +9,8 @@ export default createRule({
       recommended: 'off',
       url: 'https://github.com/Huldoser/eslint-plugin-test-governance/blob/main/docs/rules/require-ticket-for-serial-groups.md',
     },
+    // eslint-disable-next-line eslint-plugin/require-meta-has-suggestions -- suggestions are reported via checkCommentTickets
+    hasSuggestions: true,
     schema: [],
     messages: {
       missingTicket: 'Playwright serial mode needs a `// SERIAL: {{example}}` comment directly above its declaration.',

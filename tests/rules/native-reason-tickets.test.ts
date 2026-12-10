@@ -25,6 +25,38 @@ runRule('require-ticket', rule, {
     { code: node("t.skip('EXAMPLE-123');"), settings: { 'test-governance': { framework: 'node-test' } } },
     { code: node("t.todo('EXAMPLE-123');"), settings: { 'test-governance': { framework: 'node-test' } } },
     {
+      code: "test.fail('EXAMPLE-123');",
+      settings: { 'test-governance': { states: { fail: true } } },
+    },
+    {
+      code: "test.fail(condition, 'EXAMPLE-123');",
+      settings: { 'test-governance': { states: { fail: true } } },
+    },
+    {
+      code: "test('example', ({}, info) => { info.fail(true, 'EXAMPLE-123'); });",
+      settings: { 'test-governance': { states: { fail: true } } },
+    },
+    {
+      code: "test.slow(true, 'EXAMPLE-123');",
+      settings: { 'test-governance': { states: { slow: true } } },
+    },
+    {
+      code: "import { test } from 'vitest'; test('example', (ctx) => { ctx.skip('EXAMPLE-123'); });",
+      settings: { 'test-governance': { framework: 'vitest' } },
+    },
+    {
+      code: "import { test } from 'vitest'; test('example', (ctx) => { ctx.skip(condition, 'EXAMPLE-123'); });",
+      settings: { 'test-governance': { framework: 'vitest' } },
+    },
+    {
+      code: "it('example', () => { pending('EXAMPLE-123'); });",
+      settings: { 'test-governance': { framework: 'jasmine' } },
+    },
+    {
+      code: "it('example', () => { notApplicable('EXAMPLE-123'); });",
+      settings: { 'test-governance': { framework: 'jasmine' } },
+    },
+    {
       code: '// SKIP: EXAMPLE-123\ntest.skip(true, dynamic);',
       settings: { 'test-governance': { annotations: { only: true } } },
     },
@@ -57,6 +89,21 @@ runRule('require-ticket', rule, {
       code: "it('example', function () { this.skip('EXAMPLE-123'); });",
       settings: { 'test-governance': { framework: 'mocha' } },
       errors: [{ messageId: 'missingMarker' }],
+    },
+    {
+      code: "test.slow('EXAMPLE-123');",
+      settings: { 'test-governance': { states: { slow: true } } },
+      errors: [{ messageId: 'missingMarker' }],
+    },
+    {
+      code: "import { test } from 'vitest'; test('example', (ctx) => { ctx.skip('not-a-ticket'); });",
+      settings: { 'test-governance': { framework: 'vitest' } },
+      errors: [{ messageId: 'invalidReasonTicket' }],
+    },
+    {
+      code: "it('example', () => { pending('TBD'); });",
+      settings: { 'test-governance': { framework: 'jasmine' } },
+      errors: [{ messageId: 'placeholderTicket' }],
     },
   ]),
 });

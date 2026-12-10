@@ -115,6 +115,50 @@ runRule('require-ticket-for-commented-out-tests', rule, {
       code: `// SKIP:\n// test('places an order', async () => {});${TEST}`,
       errors: [{ message: '`SKIP:` needs a ticket right after the colon, e.g. `// SKIP: PROJ-123`.', line: 1 }],
     },
+    {
+      name: 'reports lowercase skip marker with an uppercase suggestion on a commented-out test',
+      code: `// skip: TRADE-1\n// test('places an order', async () => {});${TEST}`,
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'SKIP', found: 'skip' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SKIP' },
+              output: `// SKIP: TRADE-1\n// test('places an order', async () => {});${TEST}`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'reports lowercase skip marker inside a block comment on a commented-out test',
+      code: `/*\n * Skip: TRADE-1\n * test('places an order', async () => {});\n */${TEST}`,
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'SKIP', found: 'Skip' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SKIP' },
+              output: `/*\n * SKIP: TRADE-1\n * test('places an order', async () => {});\n */${TEST}`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'checks every matching marker in a commented-out test block',
+      code: `// SKIP: TBD\n// SKIP: nope\n// test('places an order', async () => {});${TEST}`,
+      errors: [
+        { messageId: 'placeholderTicket', data: { ticket: 'TBD' }, line: 1 },
+        { messageId: 'invalidTicket', line: 2 },
+      ],
+    },
     ...withOptions({ framework: 'jest' }, [
       { code: "// xit('places an order', () => {});\ntest('cancels an order', () => {});", errors: [missing()] },
       {

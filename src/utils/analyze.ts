@@ -473,6 +473,8 @@ function collectTestNames(
     if (imported !== undefined && modifier !== undefined) runtime.set(name, { name: imported, modifier });
   };
 
+  const fixtureRoot = framework.exports.get('test') ?? testRoot;
+
   for (const statement of program.body) {
     if (statement.type === 'ImportDeclaration') {
       if (statement.importKind === 'type') continue;
@@ -500,12 +502,19 @@ function collectTestNames(
         }
       } else {
         const exports = fixtureImports.get(source);
-        const fixtureRoot = framework.exports.get('test') ?? testRoot;
-        for (const spec of valueSpecifiers) {
-          if (spec.type === 'ImportSpecifier' && exports?.includes(importedName(spec))) {
-            usesModule = true;
-            fixtureNames.add(spec.local.name);
-            roots.set(spec.local.name, fixtureRoot);
+        if (exports) {
+          for (const spec of valueSpecifiers) {
+            const name =
+              spec.type === 'ImportSpecifier'
+                ? importedName(spec)
+                : spec.type === 'ImportDefaultSpecifier'
+                  ? 'default'
+                  : undefined;
+            if (name !== undefined && exports.includes(name)) {
+              usesModule = true;
+              fixtureNames.add(spec.local.name);
+              roots.set(spec.local.name, fixtureRoot);
+            }
           }
         }
       }
@@ -531,6 +540,10 @@ function collectTestNames(
             usesModule = true;
             modules.add(name);
             if (framework.moduleIsDefault && framework.defaultExport) roots.set(name, framework.defaultExport);
+          } else if (source !== undefined && fixtureImports.get(source)?.includes('default')) {
+            usesModule = true;
+            fixtureNames.add(name);
+            roots.set(name, fixtureRoot);
           } else if (
             (framework.name === 'vitest' && isImportMetaVitest(init)) ||
             (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init))
@@ -555,6 +568,7 @@ function collectTestNames(
           continue;
         }
         const source = requireSource(init);
+        const fixtureExports = source !== undefined ? fixtureImports.get(source) : undefined;
         const ownModule =
           (source !== undefined && framework.ownsModule(source)) ||
           (framework.name === 'vitest' && isImportMetaVitest(init)) ||
@@ -570,6 +584,13 @@ function collectTestNames(
             bindRuntime(prop.value.name, name);
             if (root) roots.set(prop.value.name, root);
             else if (name === 'mergeTests') mergeTests.add(prop.value.name);
+          } else if (fixtureExports !== undefined) {
+            const name = propertyName(prop);
+            if (name !== undefined && fixtureExports.includes(name)) {
+              usesModule = true;
+              fixtureNames.add(prop.value.name);
+              roots.set(prop.value.name, fixtureRoot);
+            }
           }
         }
       }
@@ -2448,6 +2469,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         for (let j = i - 1; j >= 0; j--) {
           const prev = comments[j];
           if (!options.allowBlankLine && nextLine - prev.loc.end.line > 1) break;
+          if (sourceCode.getTokensBetween(prev, comment, { includeComments: false }).length > 0) break;
           const before = sourceCode.getTokenBefore(prev, { includeComments: false });
           if (before?.loc.end.line === prev.loc.start.line) break;
           block.unshift(prev);
@@ -2596,14 +2618,15 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       if (
         options.ticketsFromReasons &&
         kind === 'runtime' &&
-        ((framework.playwright && (state.modifier === 'skip' || state.modifier === 'fixme')) ||
-          (framework.name === 'node-test' && (state.modifier === 'skip' || state.modifier === 'todo')))
+        framework.reasonArgument !== undefined &&
+        (state.modifier !== 'slow' || call.arguments.length > 1)
       ) {
-        const argument = framework.playwright
-          ? call.arguments.length === 1
-            ? call.arguments[0]
-            : call.arguments.at(1)
-          : call.arguments.at(0);
+        const argument =
+          framework.reasonArgument === 'only'
+            ? call.arguments.at(0)
+            : call.arguments.length === 1
+              ? call.arguments[0]
+              : call.arguments.at(1);
         const text = argument && staticText(sourceCode, argument);
         if (argument && text !== undefined) source.reasonTicket = { node: argument, text };
       }

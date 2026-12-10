@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Extend `ticketsFromReasons` to Playwright runtime `fail` and two-argument `slow`, Vitest `context.skip`, and Jasmine `pending` / `notApplicable`.
+- Support `'default'` exports and CommonJS `require(...)` imports in `fixtureImports`.
+- Add uppercase marker fix suggestions for `markerCase` diagnostics in `require-ticket`, `require-ticket-for-commented-out-tests`, and the opt-in `EXCLUDE`, `SERIAL`, and `SUPPRESS` rules.
+
+### Fixed
+
+- Stop file-level `@module-tag` and `@group` comment blocks from crossing code tokens, and isolate file-tag anchors in `no-orphaned-marker` so a missing ticket on one file tag does not suppress orphaned markers on another.
+- Report lowercase `skip:` markers with `markerCase` and check all matching markers in `require-ticket-for-commented-out-tests`.
+- Update stale error-suppression docs and `states.fail` JSDoc to match current behavior.
+
 ## [0.23.0] - 2026-12-06
 
 ### Added

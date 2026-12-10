@@ -46,7 +46,21 @@ runRule('require-ticket-for-error-suppression', rule, {
     { code: `// SUPPRESS: EXAMPLE-123 reason\n${call}`, errors: [{ messageId: 'extraText' }] },
     { code: `// SUPPRESS: TBD\n${call}`, errors: [{ messageId: 'placeholderTicket' }] },
     { code: `// SUPPRESS: wrong\n${call}`, errors: [{ messageId: 'invalidTicket' }] },
-    { code: `// suppress: EXAMPLE-123\n${call}`, errors: [{ messageId: 'markerCase' }] },
+    {
+      code: `// suppress: EXAMPLE-123\n${call}`,
+      errors: [
+        {
+          messageId: 'markerCase',
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SUPPRESS' },
+              output: `// SUPPRESS: EXAMPLE-123\n${call}`,
+            },
+          ],
+        },
+      ],
+    },
   ]),
 });
 
