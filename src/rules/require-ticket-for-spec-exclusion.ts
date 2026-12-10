@@ -10,6 +10,8 @@ export default createRule({
       recommended: 'off',
       url: 'https://github.com/Huldoser/eslint-plugin-test-governance/blob/main/docs/rules/require-ticket-for-spec-exclusion.md',
     },
+    // eslint-disable-next-line eslint-plugin/require-meta-has-suggestions -- suggestions are reported via checkCommentTickets
+    hasSuggestions: true,
     schema: [],
     messages: {
       missingTicket: 'Excluding this spec needs an `// EXCLUDE: {{example}}` comment directly above it.',

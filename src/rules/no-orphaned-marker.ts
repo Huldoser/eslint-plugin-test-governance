@@ -40,14 +40,20 @@ export default createRule({
     }
     const anchorsWithMissing = new Set(
       analysis.subjects
-        .filter((subject) => missingStates(subject, options).length > 0)
+        .filter((subject) => subject.kind !== 'file-tag' && missingStates(subject, options).length > 0)
         .map((subject) => subject.anchor),
     );
     const seen = new Set<number>();
     for (const subject of analysis.subjects) {
       // A stray marker next to a missing one (including on a sibling sharing the same anchor) is a
       // mismatch, reported by marker-matches-state.
-      if (anchorsWithMissing.has(subject.anchor)) continue;
+      if (
+        subject.kind === 'file-tag'
+          ? missingStates(subject, options).length > 0
+          : anchorsWithMissing.has(subject.anchor)
+      ) {
+        continue;
+      }
       const name = describeSubject(subject).replace(/^This/, 'this');
       for (const marker of strayMarkers(subject, options)) {
         if (trackedNote(marker) || seen.has(marker.keywordStart)) continue;

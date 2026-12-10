@@ -71,7 +71,20 @@ runRule('Playwright serial groups', rule, {
     },
     {
       code: '// Serial: EXAMPLE-12\ntest.describe.serial(() => {});',
-      errors: [{ messageId: 'markerCase', data: { marker: 'SERIAL' }, line: 1 }],
+      errors: [
+        {
+          messageId: 'markerCase',
+          data: { marker: 'SERIAL' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'uppercaseMarker',
+              data: { marker: 'SERIAL' },
+              output: '// SERIAL: EXAMPLE-12\ntest.describe.serial(() => {});',
+            },
+          ],
+        },
+      ],
     },
     {
       code: '// SERIAL: TBD\ntest.describe.serial(() => {});',

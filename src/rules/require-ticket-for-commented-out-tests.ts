@@ -1,4 +1,5 @@
 import { createRule } from '../utils/create-rule.ts';
+import { keywordRange } from '../utils/fix.ts';
 
 export default createRule({
   meta: {
@@ -16,6 +17,8 @@ export default createRule({
       missingTicket: '`{{marker}}:` needs a ticket right after the colon, e.g. `// {{marker}}: {{example}}`.',
       invalidTicket: "'{{ticket}}' is not a valid ticket for the 'skip' state. Expected {{expected}}.",
       placeholderTicket: "'{{ticket}}' is a placeholder, not a real ticket. Link the ticket that tracks this test.",
+      markerCase: 'Write the marker keyword in uppercase: `{{marker}}:` instead of `{{found}}:`.',
+      uppercaseMarker: 'Change to `{{marker}}:`.',
       extraText:
         'Only ticket IDs are allowed after `{{marker}}:`, separated by commas. Put details in the ticket instead of `{{text}}`.',
       removeExtraText: 'Remove `{{text}}`.',
@@ -27,42 +30,59 @@ export default createRule({
     if (!analysis.isTestFile || skip === undefined) return;
     const { sourceCode } = context;
     for (const { range, markers } of analysis.commentedOutTests) {
-      const own = markers.filter((marker) => marker.state === skip);
+      const own = markers.filter((m): boolean => m.state === skip || m.caseOf === skip);
       const data = { marker: skip.marker, example: skip.ticket.example };
       if (own.length === 0) {
         const loc = { start: sourceCode.getLocFromIndex(range[0]), end: sourceCode.getLocFromIndex(range[1]) };
         context.report({ loc, messageId: 'missingMarker', data });
         continue;
       }
-      const broken = own.find((m) => m.tickets.length === 0 || m.tickets.some((t) => t.result !== 'ok'));
-      if (broken === undefined) {
-        const extra = own.find((marker) => marker.extra !== undefined)?.extra;
-        if (extra === undefined || options.allowNotes) continue;
-        context.report({
-          loc: { start: sourceCode.getLocFromIndex(extra.range[0]), end: sourceCode.getLocFromIndex(extra.range[1]) },
-          messageId: 'extraText',
-          data: { marker: skip.marker, text: extra.text },
-          suggest: [
-            {
-              messageId: 'removeExtraText',
-              data: { text: extra.text },
-              fix: (fixer) => fixer.removeRange(extra.range),
-            },
-          ],
-        });
-        continue;
+      for (const marker of own) {
+        if (marker.caseOf === skip) {
+          const keyword = keywordRange(marker);
+          context.report({
+            loc: marker.comment.loc,
+            messageId: 'markerCase',
+            data: { marker: skip.marker, found: marker.keyword },
+            suggest: [
+              {
+                messageId: 'uppercaseMarker',
+                data: { marker: skip.marker },
+                fix: (fixer) => fixer.replaceTextRange(keyword, skip.marker),
+              },
+            ],
+          });
+          continue;
+        }
+        if (marker.tickets.length === 0) {
+          context.report({ loc: marker.comment.loc, messageId: 'missingTicket', data });
+          continue;
+        }
+        const bad = marker.tickets.find((t) => t.result !== 'ok');
+        if (bad !== undefined) {
+          context.report({
+            loc: marker.comment.loc,
+            messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
+            data: { ticket: bad.text, expected: skip.ticket.expected },
+          });
+          continue;
+        }
+        if (marker.extra !== undefined && !options.allowNotes) {
+          const { extra } = marker;
+          context.report({
+            loc: { start: sourceCode.getLocFromIndex(extra.range[0]), end: sourceCode.getLocFromIndex(extra.range[1]) },
+            messageId: 'extraText',
+            data: { marker: skip.marker, text: extra.text },
+            suggest: [
+              {
+                messageId: 'removeExtraText',
+                data: { text: extra.text },
+                fix: (fixer) => fixer.removeRange(extra.range),
+              },
+            ],
+          });
+        }
       }
-      const marker = broken;
-      const bad = marker.tickets.find((t) => t.result !== 'ok');
-      if (bad === undefined) {
-        context.report({ loc: marker.comment.loc, messageId: 'missingTicket', data });
-        continue;
-      }
-      context.report({
-        loc: marker.comment.loc,
-        messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
-        data: { ticket: bad.text, expected: skip.ticket.expected },
-      });
     }
   },
 });

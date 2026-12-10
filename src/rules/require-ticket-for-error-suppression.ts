@@ -9,6 +9,8 @@ export default createRule({
       recommended: 'off',
       url: 'https://github.com/Huldoser/eslint-plugin-test-governance/blob/main/docs/rules/require-ticket-for-error-suppression.md',
     },
+    // eslint-disable-next-line eslint-plugin/require-meta-has-suggestions -- suggestions are reported via checkCommentTickets
+    hasSuggestions: true,
     schema: [],
     messages: {
       missingTicket: 'This blanket error suppression needs a `// SUPPRESS: {{example}}` comment directly above it.',

@@ -236,7 +236,7 @@ and markers. The table shows Playwright's default for `testFunctions`; the
 | `allowNotes`                  | `boolean`                                                       | `false`                           | Allow free text after the tickets, e.g. `// SKIP: TRADE-123 flaky on CI`. Applies to markers and to `FIXME` / `TODO` comments.                                                                                                                          |
 | `comments`                    | `false \| { keywords?: string[], ticketedDisables?: string[] }` | `{ keywords: ['FIXME', 'TODO'] }` | Comment keywords that must start with a ticket anywhere in a test file, e.g. `// TODO: TRADE-123`. Your keywords replace the default ones. `false` allows free-form comments. `ticketedDisables` selects lint exceptions to track; it defaults to `[]`. |
 | `annotations`                 | `false \| { type?: string, only?: boolean }`                    | `{ type: 'issue' }`               | See [annotations details](#annotations).                                                                                                                                                                                                                |
-| `fixtureImports`              | `Record<string, string[]>`                                      | `{}`                              | Recognize named test fixture exports by their exact import source, including local aliases. See [fixture imports](#fixtureimports).                                                                                                                     |
+| `fixtureImports`              | `Record<string, string[]>`                                      | `{}`                              | Recognize test fixture exports (named or `'default'`) by their exact import or `require` source, including local aliases. See [fixture imports](#fixtureimports).                                                                                       |
 | `testFunctions`               | `string[]`                                                      | `['test']`                        | See [testFunctions details](#testfunctions).                                                                                                                                                                                                            |
 | `reportUnreadableTags`        | `boolean`                                                       | `false`                           | See [reportUnreadableTags details](#reportunreadabletags).                                                                                                                                                                                              |
 
@@ -297,10 +297,12 @@ testGovernance.configure({
 });
 ```
 
-With this setting, `import { checkoutTest as check } from './fixtures'` makes
-`check.skip(...)` subject to the ticket rules. The same export from `./scheduler`
-does not match this entry. Matching uses named ES value imports and compares
-module strings literally. Existing framework imports and `testFunctions` still apply.
+With this setting, `import { checkoutTest as check } from './fixtures'` or
+`const { checkoutTest: check } = require('./fixtures')` makes `check.skip(...)` subject to the
+ticket rules. List `'default'` to match a default ES import (`import check from './fixtures'`) or a
+plain `const check = require('./fixtures')`. The same export from `./scheduler` does not match this
+entry. Matching compares module strings literally and does not follow namespace imports. Existing
+framework imports and `testFunctions` still apply.
 
 ### reportUnreadableTags
 

@@ -6,6 +6,7 @@ export const commentTicketMessages = {
   invalidTicket: "'{{ticket}}' is not a valid ticket. Expected {{expected}}.",
   placeholderTicket: "'{{ticket}}' is a placeholder, not a tracking ticket.",
   markerCase: 'Write the marker in uppercase: `{{marker}}:`.',
+  uppercaseMarker: 'Change to `{{marker}}:`.',
   extraText: 'Only tickets are allowed after `{{marker}}:` unless allowNotes is enabled.',
 };
 export function checkCommentTickets(
@@ -29,8 +30,22 @@ export function checkCommentTickets(
         start: context.sourceCode.getLocFromIndex(marker.start),
         end: context.sourceCode.getLocFromIndex(marker.start + marker.text.length),
       };
-      if (!marker.text.slice(0, colon).includes(keyword)) {
-        context.report({ loc, messageId: 'markerCase', data: markerData });
+      const prefix = marker.text.slice(0, colon);
+      if (!prefix.includes(keyword)) {
+        const offset = prefix.toUpperCase().indexOf(keyword);
+        context.report({
+          loc,
+          messageId: 'markerCase',
+          data: markerData,
+          suggest: [
+            {
+              messageId: 'uppercaseMarker',
+              data: markerData,
+              fix: (fixer) =>
+                fixer.replaceTextRange([marker.start + offset, marker.start + offset + keyword.length], keyword),
+            },
+          ],
+        });
         continue;
       }
       const { tickets, extra } = parseTickets(marker.text.slice(colon + 1), marker.start + colon + 1, matcher);

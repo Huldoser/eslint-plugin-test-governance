@@ -503,8 +503,9 @@ reference there, this option avoids repeating the same ticket in a separate comm
 
 Set `ticketsFromReasons: true` to accept a ticket prefix in a readable runtime reason as a fallback
 when no comment marker or annotation supplies the ticket. Supported calls are Playwright runtime
-`skip` and `fixme` (including recognized test-info methods), and `node:test` runtime `skip` and
-`todo`. This does not change which states need tickets; conditional skips still use
+`skip`, `fixme`, `fail` and two-argument `slow` (including recognized test-info methods), Vitest
+runtime `context.skip`, `node:test` runtime `skip` and `todo`, and Jasmine `pending` and
+`notApplicable`. This does not change which states need tickets; conditional skips still use
 `requireTicketForConditional`.
 
 <!-- example: valid settings={"ticketsFromReasons":true} -->
@@ -525,7 +526,7 @@ renaming another marker to supply a ticket the reason already provides.
 Dynamic reasons cannot supply a verified ticket; use a marker or annotation instead. Readable local
 constants work, including immutable object and array destructuring. Destructuring defaults, rest
 bindings and getters are not evaluated. This option does not search test titles, Node declaration options such as
-`{ skip: 'reason' }`, or messages from other runners. Issue references buried in prose are not
+`{ skip: 'reason' }`, or runtime calls that do not accept a reason (such as Mocha's `this.skip()`). Issue references buried in prose are not
 extracted. The runner receives the original message unchanged.
 
 See [local values and mutations](../frameworks.md#local-values-and-mutations) for how constants,

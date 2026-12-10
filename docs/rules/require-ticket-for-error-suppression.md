@@ -2,7 +2,7 @@
 
 Disabled in every [framework config](../../README.md#frameworks); enable it explicitly.
 
-Reports problems without fixes.
+Offers editor suggestions; these do not run with `--fix`.
 
 <!-- end auto-generated rule header -->
 
@@ -50,8 +50,8 @@ Cypress.on('uncaught:exception', () => false);
 
 The uppercase `SUPPRESS:` comment belongs directly above the handler registration. It uses the
 shared ticket format, rejects placeholders, and accepts comma-separated tickets. Free text after
-the tickets requires `allowNotes: true`. If multiple SUPPRESS lines occur in the adjacent comment
-block, the last one supplies the ticket.
+the tickets requires `allowNotes: true`. Every `SUPPRESS:` line in the adjacent comment block is
+checked.
 
 ## Detection boundaries
 

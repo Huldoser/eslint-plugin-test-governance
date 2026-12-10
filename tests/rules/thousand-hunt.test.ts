@@ -575,7 +575,19 @@ runRule('require-ticket-for-commented-out-tests (1000-case hunt boundaries)', co
     },
     {
       code: "import { test } from '@playwright/test';\n// SKIP: PROBE-17 note\n// SKIP: TBD\n// test('matrix', () => {});",
-      errors: [{ messageId: 'placeholderTicket' }],
+      errors: [
+        {
+          messageId: 'extraText',
+          suggestions: [
+            {
+              messageId: 'removeExtraText',
+              output:
+                "import { test } from '@playwright/test';\n// SKIP: PROBE-17\n// SKIP: TBD\n// test('matrix', () => {});",
+            },
+          ],
+        },
+        { messageId: 'placeholderTicket' },
+      ],
       name: 'Commented markers 7, style 0, notes false',
       settings: settings({ framework: 'playwright', allowNotes: false }),
     },
