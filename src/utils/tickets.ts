@@ -134,7 +134,9 @@ function hostnameOf(url: URL): string {
 function hostMatches(url: URL, host: string): boolean {
   const hostname = hostnameOf(url);
   const lower = host.toLowerCase().replace(/\.$/, '');
-  return lower.startsWith('*.') ? !hostname.startsWith('.') && hostname.endsWith(lower.slice(1)) : hostname === lower;
+  return lower.startsWith('*.')
+    ? !hostname.startsWith('.') && !hostname.includes('..') && hostname.endsWith(lower.slice(1))
+    : hostname === lower;
 }
 
 function hostInList(url: URL, hosts: string[]): boolean {
@@ -179,7 +181,7 @@ function linkId(url: URL): string {
   const route = /^#!?\//.test(url.hash) ? url.hash.replace(/^#!?/, '') : '';
   const query = [...url.searchParams].map(([key, value]) => [key, trimSlash(value)]);
   const parts = [...url.pathname.split('/'), ...route.split('/'), ...query.map(([, value]) => value)];
-  const keys = parts.filter((part) => KEY_RE.test(part));
+  const keys = parts.filter((part) => isYouTrackKey(part, undefined));
   const ends = [url.pathname, route].flatMap((path) => LINK_NUMBER_RE.exec(path)?.[1] ?? []);
   const ids = query.flatMap(([key, value]) => (key.toLowerCase() === 'id' && DIGITS_RE.test(value) ? [value] : []));
   const numbers = [...keys, ...ends, ...ids].map(numberOf);
@@ -283,7 +285,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           if (!url) return undefined;
           const hostOk =
             host === undefined
-              ? hostMatches(url, 'dev.azure.com') || hostnameOf(url).endsWith('.visualstudio.com')
+              ? hostMatches(url, 'dev.azure.com') || hostMatches(url, '*.visualstudio.com')
               : hostMatches(url, host);
           return hostOk ? AZURE_PATH_RE.exec(url.pathname)?.[1] : undefined;
         },
@@ -496,9 +498,18 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           'the "servicenow" ticket preset needs a `prefixes` array of uppercase record-number prefixes, such as ["STRY"].',
         );
       }
-      const re = new RegExp(`^(?:${prefixes.join('|')})(\\d+)$`);
+      const matchers = prefixes.map((prefix) => new RegExp(`^${prefix}(\\d+)$`));
       return {
-        find: (t) => re.exec(t)?.[1],
+        find: (t) => {
+          let zero: string | undefined;
+          for (const re of matchers) {
+            const id = re.exec(t)?.[1];
+            if (id === undefined) continue;
+            if (!ZERO_RE.test(id)) return id;
+            zero = id;
+          }
+          return zero;
+        },
         expected: `a ServiceNow record number like ${prefixes[0]}0010001${describeList('with prefix', prefixes)}`,
         example: `${prefixes[0]}0010001`,
       };
@@ -527,7 +538,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const url = parseUrl(t);
           if (!url || !hostInList(url, hosts)) return undefined;
           // The site's home page is no ticket; a query or a `#/route` after it can be.
-          return url.pathname === '/' && url.search === '' && url.hash === '' ? undefined : linkId(url);
+          return /^\/+$/.test(url.pathname) && url.search === '' && url.hash === '' ? undefined : linkId(url);
         },
         expected: `a link to ${orList(hosts)}`,
         generic: true,

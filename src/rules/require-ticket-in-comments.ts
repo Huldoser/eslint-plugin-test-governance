@@ -32,7 +32,7 @@ export default createRule({
   },
   create(context, analysis, options) {
     const keywords = options.commentKeywords;
-    if (keywords.length === 0 || !analysis.isTestFile) return;
+    if ((keywords.length === 0 && options.ticketedDisables.size === 0) || !analysis.isTestFile) return;
     const { sourceCode } = context;
     const matcher = options.commentTicket;
 
@@ -69,8 +69,13 @@ export default createRule({
     // sentence that happens to start with "Todo" is not mistaken for a work comment. The keyword can
     // carry its ticket in parentheses, `TODO(TRADE-123): ...`, a common style that tools also use for
     // a name, `TODO(alice)`, which is not a ticket. Some teams put a space before the parenthesis.
-    const alternatives = keywords.map(escapeRegExp).join('|');
-    const keywordRe = new RegExp(`^(\\s*\\*?\\s*)(${alternatives})(?:\\s*\\(([^)]*)\\)\\s*:?|\\s*:|(?=\\s|$))`, 'i');
+    const keywordRe =
+      keywords.length > 0
+        ? new RegExp(
+            `^(\\s*\\*?\\s*)(${keywords.map(escapeRegExp).join('|')})(?:\\s*\\(([^)]*)\\)\\s*:?|\\s*:|(?=\\s|$))`,
+            'i',
+          )
+        : undefined;
 
     /**
      * `TODO(TRADE-1, TRADE-2): text`: the tickets are in the parentheses, and anything after them, from the
@@ -94,50 +99,55 @@ export default createRule({
 
     for (const comment of sourceCode.getAllComments()) {
       let handled = ownedComments.has(comment.range[0]);
-      for (const { text: line, start } of commentLines(comment)) {
-        const match = keywordRe.exec(line);
-        if (!match) continue;
-        const [whole, indent, keyword] = match;
-        if (owned.has(start + indent.length)) continue;
-        // The parenthesised group is optional, so it can be undefined despite RegExpExecArray's typing.
-        const inParens = match[3] as string | undefined;
-        const upper = keyword.toUpperCase();
-        if (keyword !== upper && !whole.endsWith(':')) continue;
-        handled = true;
+      if (keywordRe) {
+        for (const { text: line, start } of commentLines(comment)) {
+          const match = keywordRe.exec(line);
+          if (!match) continue;
+          const [whole, indent, keyword] = match;
+          if (owned.has(start + indent.length)) continue;
+          // The parenthesised group is optional, so it can be undefined despite RegExpExecArray's typing.
+          const inParens = match[3] as string | undefined;
+          const upper = keyword.toUpperCase();
+          if (keyword !== upper && !whole.endsWith(':')) continue;
+          handled = true;
 
-        const { tickets, extra } =
-          inParens === undefined
-            ? parseTickets(line.slice(whole.length), start + whole.length, matcher)
-            : parseParenthesized(line, start, whole.indexOf('(', indent.length + keyword.length), inParens);
-        const loc = {
-          start: sourceCode.getLocFromIndex(start + indent.length),
-          end: sourceCode.getLocFromIndex(start + line.trimEnd().length),
-        };
-        const data = { keyword, upper, example: matcher.example };
-        const first = tickets.at(0);
-        const bad = tickets.find((t) => t.result !== 'ok');
+          const { tickets, extra } =
+            inParens === undefined
+              ? parseTickets(line.slice(whole.length), start + whole.length, matcher)
+              : parseParenthesized(line, start, whole.indexOf('(', indent.length + keyword.length), inParens);
+          const loc = {
+            start: sourceCode.getLocFromIndex(start + indent.length),
+            end: sourceCode.getLocFromIndex(start + line.trimEnd().length),
+          };
+          const data = { keyword, upper, example: matcher.example };
+          const first = tickets.at(0);
+          const bad = tickets.find((t) => t.result !== 'ok');
 
-        if (first === undefined || (first.result === 'format' && ticketShape.check(first.text) !== 'ok')) {
-          context.report({ loc, messageId: 'missingTicket', data });
-        } else if (bad) {
-          context.report({
-            loc,
-            messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
-            data: { ...data, ticket: bad.text, expected: matcher.expected },
-          });
-        } else if (extra && !options.allowNotes) {
-          context.report({
-            loc: { start: sourceCode.getLocFromIndex(extra.range[0]), end: sourceCode.getLocFromIndex(extra.range[1]) },
-            messageId: 'extraText',
-            data: { keyword, text: extra.text },
-            suggest: [
-              {
-                messageId: 'removeExtraText',
-                data: { text: extra.text },
-                fix: (fixer) => fixer.removeRange(extra.range),
+          if (first === undefined || (first.result === 'format' && ticketShape.check(first.text) !== 'ok')) {
+            context.report({ loc, messageId: 'missingTicket', data });
+          } else if (bad) {
+            context.report({
+              loc,
+              messageId: bad.result === 'placeholder' ? 'placeholderTicket' : 'invalidTicket',
+              data: { ...data, ticket: bad.text, expected: matcher.expected },
+            });
+          } else if (extra && !options.allowNotes) {
+            context.report({
+              loc: {
+                start: sourceCode.getLocFromIndex(extra.range[0]),
+                end: sourceCode.getLocFromIndex(extra.range[1]),
               },
-            ],
-          });
+              messageId: 'extraText',
+              data: { keyword, text: extra.text },
+              suggest: [
+                {
+                  messageId: 'removeExtraText',
+                  data: { text: extra.text },
+                  fix: (fixer) => fixer.removeRange(extra.range),
+                },
+              ],
+            });
+          }
         }
       }
       const directive = directiveOf(comment);
@@ -151,7 +161,7 @@ export default createRule({
         context.report({
           loc: comment.loc,
           messageId: 'missingDirectiveTicket',
-          data: { keyword: keywords[0], example: matcher.example },
+          data: { keyword: keywords[0] ?? 'TODO', example: matcher.example },
         });
       }
     }

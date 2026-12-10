@@ -397,7 +397,7 @@ export function compileOptions(options: GovernanceOptions): ResolvedOptions {
   const states: StateDef[] = [];
   const overrides = options.states ?? {};
   for (const [name, def] of Object.entries(BUILTIN_STATES) as [BuiltinStateName, BuiltinDef][]) {
-    const raw = overrides[name];
+    const raw = Object.hasOwn(overrides, name) ? overrides[name] : undefined;
     const override: StateOverride = typeof raw === 'boolean' ? { enabled: raw } : (raw ?? {});
     const enabled = override.enabled ?? def.enabled;
     // Compiled even for a state that is off, so a mistake in its ticket format shows before it is turned on.

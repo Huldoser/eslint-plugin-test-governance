@@ -296,13 +296,15 @@ function infoNames(param: TSESTree.Parameter | undefined, methods: ReadonlySet<s
 
 function memberName(node: TSESTree.MemberExpression): string | undefined {
   if (!node.computed && node.property.type === 'Identifier') return node.property.name;
-  if (node.property.type === 'Literal' && typeof node.property.value === 'string') return node.property.value;
+  const property = unwrap(node.property);
+  if (property.type === 'Literal' && typeof property.value === 'string') return property.value;
   return undefined;
 }
 
 /** The key a member expression reads, including an array index as in `TAGS[1]`. */
 function memberKey(node: TSESTree.MemberExpression): string | undefined {
-  if (node.property.type === 'Literal' && typeof node.property.value === 'number') return String(node.property.value);
+  const property = unwrap(node.property);
+  if (property.type === 'Literal' && typeof property.value === 'number') return String(property.value);
   return memberName(node);
 }
 
@@ -568,16 +570,17 @@ function collectTestNames(
           continue;
         }
         const source = requireSource(init);
+        const other = (source !== undefined && isOtherRunner(framework, source)) || isOtherFramework(init);
         const fixtureExports = source !== undefined ? fixtureImports.get(source) : undefined;
         const ownModule =
           (source !== undefined && framework.ownsModule(source)) ||
           (framework.name === 'vitest' && isImportMetaVitest(init)) ||
           (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init));
-        if (source === undefined && !ownModule) continue;
+        if (!other && source === undefined && !ownModule) continue;
         if (ownModule) usesModule = true;
         for (const prop of declarator.id.properties) {
           if (prop.type !== 'Property' || prop.value.type !== 'Identifier') continue;
-          if (source !== undefined && isOtherRunner(framework, source)) setOther(prop.value.name);
+          if (other) setOther(prop.value.name);
           else if (ownModule) {
             const name = propertyName(prop);
             const root = framework.exports.get(name ?? '');
@@ -601,8 +604,9 @@ function collectTestNames(
 
 /** The name a property key spells out: `test` in `{ test }`, `{ 'test': t }` or `{ ['test']: t }`. */
 function propertyName(prop: TSESTree.Property): string | undefined {
-  if (prop.key.type === 'Literal') return typeof prop.key.value === 'string' ? prop.key.value : undefined;
-  return prop.computed ? undefined : prop.key.name;
+  if (!prop.computed && prop.key.type === 'Identifier') return prop.key.name;
+  const key = unwrap(prop.key);
+  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
 }
 
 function importedName(spec: TSESTree.ImportSpecifier): string {
@@ -693,6 +697,17 @@ function bindingMutationDepth(
   return depth;
 }
 
+function patternIdentifiers(node: Node): TSESTree.Identifier[] {
+  if (node.type === 'Identifier') return [node];
+  if (node.type === 'AssignmentPattern') return patternIdentifiers(node.left);
+  if (node.type === 'RestElement') return patternIdentifiers(node.argument);
+  if (node.type === 'ArrayPattern')
+    return node.elements.flatMap((element) => (element === null ? [] : patternIdentifiers(element)));
+  if (node.type === 'ObjectPattern')
+    return node.properties.flatMap((prop) => patternIdentifiers(prop.type === 'Property' ? prop.value : prop));
+  return [];
+}
+
 /** Whether a binding's object is written through a property, an array mutator or a local alias. */
 function isMutated(
   sourceCode: SourceCode,
@@ -719,7 +734,7 @@ function isMutated(
         parent.type === 'ConditionalExpression' &&
         (parent.consequent === value || parent.alternate === value)
       ) {
-        const selected = booleanOf(sourceCode, parent.test);
+        const selected = booleanOf(sourceCode, parent.test, [], true);
         if (selected !== undefined && (selected ? parent.alternate : parent.consequent) === value) return false;
         if (isPrimitiveValue(sourceCode, value)) return false;
         value = parent;
@@ -758,9 +773,16 @@ function isMutated(
           ),
         );
     }
-    if (parent.type === 'AssignmentExpression' && parent.right === value && parent.left.type === 'Identifier') {
+    if ((parent.type === 'AssignmentExpression' || parent.type === 'AssignmentPattern') && parent.right === value) {
       if (isPrimitiveValue(sourceCode, value)) return false;
-      return isMutated(sourceCode, parent.left, [...seen, variable], Math.max(1, depth));
+      return patternIdentifiers(parent.left).some((binding) =>
+        isMutated(
+          sourceCode,
+          binding,
+          [...seen, variable],
+          bindingMutationDepth(sourceCode, binding, parent.left, Math.max(1, depth)),
+        ),
+      );
     }
     if (parent.type === 'CallExpression' && parent.arguments[0] === value) {
       const callee = unwrap(parent.callee);
@@ -783,15 +805,22 @@ function isMutated(
     return (
       depth <= 0 &&
       ((parent.type === 'AssignmentExpression' && parent.left === value) ||
+        (parent.type === 'AssignmentPattern' && parent.left === value) ||
+        parent.type === 'ArrayPattern' ||
+        (parent.type === 'Property' && parent.value === value && parent.parent.type === 'ObjectPattern') ||
+        ((parent.type === 'ForOfStatement' || parent.type === 'ForInStatement') && parent.left === value) ||
         parent.type === 'UpdateExpression' ||
         (parent.type === 'UnaryExpression' && parent.operator === 'delete') ||
         (parent.type === 'CallExpression' && parent.callee === value && ARRAY_MUTATORS.has(memberName(member) ?? '')))
     );
   });
   checkingMutations.delete(variable);
-  const depths = mutatedBindings.get(variable) ?? new Map<number, boolean>();
-  depths.set(minimumDepth, written);
-  mutatedBindings.set(variable, depths);
+  // Only cache a negative result at the top level; nested cycle-cuts can hide a reachable mutation.
+  if (written || seen.length === 0) {
+    const depths = mutatedBindings.get(variable) ?? new Map<number, boolean>();
+    depths.set(minimumDepth, written);
+    mutatedBindings.set(variable, depths);
+  }
   return written;
 }
 
@@ -1252,6 +1281,15 @@ function detailKey(
   return undefined;
 }
 
+function isNoopSpread(sourceCode: SourceCode, node: Node): boolean {
+  return (
+    (node.type === 'Identifier' && node.name === 'undefined' && declaredWhere(sourceCode, node) === 'global') ||
+    (node.type === 'UnaryExpression' && node.operator === 'void') ||
+    (node.type === 'Literal' &&
+      (node.value === null || node.value === '' || ['boolean', 'number', 'bigint'].includes(typeof node.value)))
+  );
+}
+
 /**
  * The plain-keyed properties of a details object, following spread objects declared in this file and
  * collecting the ones that can't be read.
@@ -1262,12 +1300,13 @@ function objectDetails(
   unread: Node[],
   path: readonly Node[] = [],
   readConditionalSpreads = false,
-): [string, TSESTree.Property['value']][] {
+  cleared = new Set<string>(),
+): [string, TSESTree.Property['value'] | TSESTree.Property][] {
   if (path.includes(object)) {
     unread.push(object);
     return [];
   }
-  const entries = new Map<string, TSESTree.Property['value']>();
+  const entries = new Map<string, TSESTree.Property['value'] | TSESTree.Property>();
   for (const prop of object.properties) {
     if (prop.type === 'SpreadElement') {
       const resolve = (node: Node): Node => {
@@ -1287,49 +1326,71 @@ function objectDetails(
           if (condition === true) spread = resolve(spread.right);
           else branches = [resolve(spread.right)];
         }
-        if (branches.length > 0 && branches.every((branch) => branch.type === 'ObjectExpression')) {
+        if (
+          branches.length > 0 &&
+          branches.every((branch) => branch.type === 'ObjectExpression' || isNoopSpread(sourceCode, branch))
+        ) {
           const before = unread.length;
+          const branchCleared = new Set<string>();
           const branchEntries = branches.flatMap((branch) =>
-            objectDetails(sourceCode, branch, unread, [...path, object], readConditionalSpreads),
+            branch.type === 'ObjectExpression'
+              ? objectDetails(sourceCode, branch, unread, [...path, object], readConditionalSpreads, branchCleared)
+              : [],
           );
           if (unread.length > before) entries.clear();
+          for (const key of branchCleared) {
+            entries.delete(key);
+            cleared.add(key);
+          }
           for (const [key] of branchEntries) entries.delete(key);
           // A parent spread must still account for keys this object may supply.
-          if (branchEntries.length > 0 && path.length > 0) unread.push(prop.argument);
+          if ((branchEntries.length > 0 || branchCleared.size > 0) && path.length > 0) unread.push(prop.argument);
           continue;
         }
       }
-      if (
-        (spread.type === 'Identifier' &&
-          spread.name === 'undefined' &&
-          declaredWhere(sourceCode, spread) === 'global') ||
-        (spread.type === 'Literal' &&
-          (spread.value === null ||
-            spread.value === '' ||
-            ['boolean', 'number', 'bigint'].includes(typeof spread.value)))
-      )
-        continue;
+      if (isNoopSpread(sourceCode, spread)) continue;
       const before = unread.length;
+      const spreadCleared = new Set<string>();
       const values =
         spread.type === 'ObjectExpression'
-          ? objectDetails(sourceCode, spread, unread, [...path, object], readConditionalSpreads)
+          ? objectDetails(sourceCode, spread, unread, [...path, object], readConditionalSpreads, spreadCleared)
           : [];
       if (spread.type !== 'ObjectExpression') unread.push(prop.argument);
       // An unread spread may replace any earlier property; later known properties still win.
       if (unread.length > before) entries.clear();
-      for (const [key, value] of values) entries.set(key, value);
+      for (const key of spreadCleared) {
+        entries.delete(key);
+        cleared.add(key);
+      }
+      for (const [key, value] of values) {
+        cleared.delete(key);
+        entries.set(key, value);
+      }
       continue;
     }
     if (isPrototypeSetter(prop)) continue;
     const key = detailKey(sourceCode, prop, unread, [...path, object]);
-    if (prop.kind !== 'init') {
+    if (prop.kind === 'get') {
       if (key === undefined) entries.clear();
-      else entries.delete(key);
-      if (prop.kind === 'get') unread.push(prop.value);
+      else {
+        cleared.delete(key);
+        entries.set(key, prop);
+      }
+      continue;
+    }
+    if (prop.kind === 'set') {
+      if (key === undefined) entries.clear();
+      else if (entries.get(key)?.type !== 'Property') {
+        entries.delete(key);
+        cleared.add(key);
+      }
       continue;
     }
     if (key === undefined) entries.clear();
-    else entries.set(key, prop.value);
+    else {
+      cleared.delete(key);
+      entries.set(key, prop.value);
+    }
   }
   return [...entries];
 }
@@ -1679,7 +1740,7 @@ function booleanOf(
   if (seen.includes(value)) return undefined;
   const path = [...seen, value];
   if (value.type === 'UnaryExpression' && value.operator === '!') {
-    const argument = booleanOf(sourceCode, value.argument, path, truthiness);
+    const argument = booleanOf(sourceCode, value.argument, path, true);
     return argument === undefined ? undefined : !argument;
   }
   if (truthiness) {
@@ -1706,7 +1767,7 @@ function booleanOf(
     }
   }
   if (value.type === 'ConditionalExpression') {
-    const test = booleanOf(sourceCode, value.test, path, truthiness);
+    const test = booleanOf(sourceCode, value.test, path, true);
     if (test !== undefined) return booleanOf(sourceCode, test ? value.consequent : value.alternate, path, truthiness);
     const consequent = booleanOf(sourceCode, value.consequent, path, truthiness);
     const alternate = booleanOf(sourceCode, value.alternate, path, truthiness);
@@ -1814,7 +1875,11 @@ const NO_RETRY_COUNT_KEYS = new Set<string>();
 function visitRunnerConfig(
   sourceCode: SourceCode,
   framework: Framework,
-  visit: (key: string, property: TSESTree.Property['value'], stage: 'root' | 'options' | 'capabilities') => void,
+  visit: (
+    key: string,
+    property: TSESTree.Property['value'] | TSESTree.Property,
+    stage: 'root' | 'options' | 'capabilities',
+  ) => void,
 ): void {
   /** Reads only config schema paths, never arbitrary nested application options or config callbacks. */
   const readConfig = (
@@ -1827,7 +1892,7 @@ function visitRunnerConfig(
     if (seen.includes(value)) return;
     const path = [...seen, value];
     if (value.type === 'ConditionalExpression') {
-      const condition = booleanOf(sourceCode, value.test);
+      const condition = booleanOf(sourceCode, value.test, [], true);
       if (condition !== false) readConfig(value.consequent, stage, path);
       if (condition !== true) readConfig(value.alternate, stage, path);
     } else if (stage === 'root' && value.type === 'CallExpression') {
@@ -1839,9 +1904,13 @@ function visitRunnerConfig(
         configBinding(sourceCode, value.callee, framework) === 'factory'
       )
         readConfig(argument, stage, path);
-    } else if (stage === 'root' && framework.name === 'vitest' && isFunction(value)) {
+    } else if (
+      stage === 'root' &&
+      framework.name === 'vitest' &&
+      (isFunction(value) || value.type === 'FunctionDeclaration')
+    ) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked by isFunction above
-      const fn = asFunction(value)!;
+      const fn = value.type === 'FunctionDeclaration' ? value : asFunction(value)!;
       if (!fn.async && !fn.generator) {
         const body = fn.body;
         if (body.type !== 'BlockStatement') readConfig(body, stage, path);
@@ -1850,7 +1919,11 @@ function visitRunnerConfig(
       }
     } else if ((stage === 'projects' || stage === 'capabilities') && value.type === 'ArrayExpression') {
       const next = stage === 'capabilities' ? 'capabilities' : 'root';
-      for (const element of value.elements) if (element !== null) readConfig(element, next, path);
+      for (const element of value.elements) {
+        if (element === null) continue;
+        if (element.type === 'SpreadElement') readConfig(element.argument, stage, path);
+        else readConfig(element, next, path);
+      }
     } else if (stage !== 'projects' && value.type === 'ObjectExpression') {
       for (const [key, property] of objectDetails(sourceCode, value, [], [], true)) {
         if (stage === 'root' && framework.name === 'vitest') {
@@ -1873,27 +1946,42 @@ function visitRunnerConfig(
     }
   };
   for (const statement of sourceCode.ast.body) {
-    if (
-      framework.name === 'webdriverio' &&
-      statement.type === 'ExportNamedDeclaration' &&
-      statement.declaration?.type === 'VariableDeclaration'
-    ) {
-      for (const decl of statement.declaration.declarations)
-        if (decl.id.type === 'Identifier' && decl.id.name === 'config' && decl.init) readConfig(decl.id, 'root');
-    } else if (statement.type === 'ExportDefaultDeclaration' && framework.name !== 'webdriverio')
+    if (statement.type === 'ExportNamedDeclaration') {
+      if (framework.name === 'webdriverio' && statement.declaration?.type === 'VariableDeclaration') {
+        for (const decl of statement.declaration.declarations)
+          if (decl.id.type === 'Identifier' && decl.id.name === 'config' && decl.init) readConfig(decl.id, 'root');
+      } else if (statement.source === null) {
+        for (const spec of statement.specifiers) {
+          const exported = spec.exported.type === 'Identifier' ? spec.exported.name : spec.exported.value;
+          if (framework.name === 'webdriverio' ? exported === 'config' : exported === 'default') {
+            readConfig(spec.local, 'root');
+          }
+        }
+      }
+    } else if (statement.type === 'ExportDefaultDeclaration' && framework.name !== 'webdriverio') {
       readConfig(statement.declaration, 'root');
-    else if (statement.type === 'ExpressionStatement' && statement.expression.type === 'AssignmentExpression') {
+    } else if (statement.type === 'ExpressionStatement' && statement.expression.type === 'AssignmentExpression') {
       const { left, right, operator } = statement.expression;
+      if (operator !== '=' || left.type !== 'MemberExpression') continue;
       if (
-        operator === '=' &&
-        left.type === 'MemberExpression' &&
         left.object.type === 'Identifier' &&
         (framework.name === 'webdriverio'
           ? left.object.name === 'exports' && memberName(left) === 'config'
           : left.object.name === 'module' && memberName(left) === 'exports') &&
         configGlobal(sourceCode, left.object)
-      )
+      ) {
         readConfig(right, 'root');
+      } else if (
+        framework.name === 'webdriverio' &&
+        memberName(left) === 'config' &&
+        left.object.type === 'MemberExpression' &&
+        left.object.object.type === 'Identifier' &&
+        left.object.object.name === 'module' &&
+        memberName(left.object) === 'exports' &&
+        configGlobal(sourceCode, left.object.object)
+      ) {
+        readConfig(right, 'root');
+      }
     }
   }
 }
@@ -1995,12 +2083,18 @@ function retries(
   const value = constantValue(sourceCode, own) ?? own;
   if (value.type === 'Literal') return value.value !== 0 && value.value !== false && value.value !== null;
   if (value.type === 'Identifier') return value.name !== 'undefined' || declaredWhere(sourceCode, value) !== 'global';
-  if (value.type === 'UnaryExpression' && (value.operator === '+' || value.operator === '-')) {
-    const argument = constantValue(sourceCode, unwrap(value.argument)) ?? unwrap(value.argument);
-    return argument.type !== 'Literal' || typeof argument.value !== 'number' || argument.value !== 0;
+  if (value.type === 'UnaryExpression') {
+    if (value.operator === 'void') return false;
+    if (value.operator === '+' || value.operator === '-') {
+      const argument = constantValue(sourceCode, unwrap(value.argument)) ?? unwrap(value.argument);
+      if (argument.type === 'Literal' && typeof argument.value === 'number') {
+        return (value.operator === '-' ? -argument.value : argument.value) > 0;
+      }
+      return true;
+    }
   }
   if (value.type === 'ConditionalExpression') {
-    const condition = booleanOf(sourceCode, value.test);
+    const condition = booleanOf(sourceCode, value.test, [], true);
     if (condition !== undefined)
       return retries(sourceCode, condition ? value.consequent : value.alternate, keys, [...seen, node]);
     return (
@@ -2012,7 +2106,7 @@ function retries(
   const unread: Node[] = [];
   const counts = objectDetails(sourceCode, value, unread).filter(([key]) => keys.has(key));
   if (unread.length > 0 && ![...keys].every((key) => counts.some(([name]) => name === key))) return true;
-  return counts.length === 0 || counts.some(([, count]) => retries(sourceCode, count, keys, [...seen, node]));
+  return counts.some(([, count]) => retries(sourceCode, count, keys, [...seen, node]));
 }
 
 /** Values that are never `false` or `undefined`. */
@@ -2037,11 +2131,14 @@ function isUnconditional(
   stepBodies: ReadonlySet<Node>,
 ): boolean {
   const first = call.arguments.at(0);
+  const firstOwn = first && unwrap(first);
+  const firstValue = firstOwn && (constantValue(sourceCode, firstOwn) ?? firstOwn);
   const playwrightReason =
     framework.playwright &&
     call.arguments.length === 1 &&
     first !== undefined &&
-    (staticText(sourceCode, first) ?? '') !== '';
+    ((staticText(sourceCode, first) ?? '') !== '' ||
+      (firstValue?.type === 'TemplateLiteral' && firstValue.quasis.some((quasi) => quasi.value.cooked !== '')));
   const always =
     first === undefined ||
     booleanOf(sourceCode, first) === true ||
@@ -2068,8 +2165,13 @@ function hasText(comment: Comment): boolean {
 function saysWhy(sourceCode: SourceCode, node: Node): boolean {
   const text = staticText(sourceCode, node);
   if (text !== undefined) return text.trim() !== '';
-  const value = unwrap(node);
-  return value.type !== 'Literal' && !(value.type === 'Identifier' && value.name === 'undefined');
+  const own = unwrap(node);
+  const value = constantValue(sourceCode, own) ?? own;
+  return (
+    value.type !== 'Literal' &&
+    !(value.type === 'Identifier' && value.name === 'undefined') &&
+    !(value.type === 'UnaryExpression' && value.operator === 'void')
+  );
 }
 
 /**
@@ -2078,7 +2180,9 @@ function saysWhy(sourceCode: SourceCode, node: Node): boolean {
  */
 function isReasonText(sourceCode: SourceCode, node: Node): boolean {
   const text = staticText(sourceCode, node);
-  return text === undefined ? unwrap(node).type === 'TemplateLiteral' : text.trim() !== '';
+  if (text !== undefined) return text.trim() !== '';
+  const own = unwrap(node);
+  return (constantValue(sourceCode, own) ?? own).type === 'TemplateLiteral';
 }
 
 /** Whether a runtime call gives the reason for its state where its framework takes one (see `reasonArgument`). */
@@ -2092,8 +2196,11 @@ function callReason(
   if (where === 'only') return first !== undefined && saysWhy(sourceCode, first);
   // Vitest's `context.skip(isMobile)` takes a condition, so only text first is a reason.
   // Playwright 1.65+ also accepts a single string reason, as in `if (isMobile) test.skip('why')`.
+  const firstOwn = first && unwrap(first);
   const text =
-    first !== undefined && (staticText(sourceCode, first) !== undefined || unwrap(first).type === 'TemplateLiteral');
+    first !== undefined &&
+    (staticText(sourceCode, first) !== undefined ||
+      (firstOwn !== undefined && (constantValue(sourceCode, firstOwn) ?? firstOwn).type === 'TemplateLiteral'));
   if ((where === 'either' || call.arguments.length === 1) && text) {
     return isReasonText(sourceCode, first);
   }
@@ -2143,7 +2250,13 @@ function isEarlyExit(statement: TSESTree.Statement): boolean {
   if (statement.type === 'BlockStatement') return statement.body.some(isEarlyExit);
   if (statement.type === 'SwitchStatement')
     return statement.cases.some((c) => c.consequent.some((s) => exits(s, true)));
-  if (statement.type === 'TryStatement') return statement.handler !== null && exits(statement.block);
+  if (statement.type === 'TryStatement') {
+    return (
+      exits(statement.block) ||
+      (statement.handler !== null && exits(statement.handler.body)) ||
+      (statement.finalizer !== null && exits(statement.finalizer))
+    );
+  }
   return (
     statement.type === 'IfStatement' &&
     (exits(statement.consequent) || (statement.alternate !== null && exits(statement.alternate)))
@@ -2165,24 +2278,29 @@ function isGuarded(sourceCode: SourceCode, call: TSESTree.CallExpression, stepBo
   ) {
     const same = (other: Node): boolean => child.range[0] === other.range[0] && child.range[1] === other.range[1];
     if (node.type === 'IfStatement' && !same(node.test)) {
-      if (booleanOf(sourceCode, node.test) === true && same(node.consequent)) continue;
+      const known = booleanOf(sourceCode, node.test, [], true);
+      if (
+        (known === true && same(node.consequent)) ||
+        (known === false && node.alternate !== null && same(node.alternate))
+      )
+        continue;
       return true;
     }
     if (node.type === 'ConditionalExpression' && !same(node.test)) {
-      const known = booleanOf(sourceCode, node.test);
+      const known = booleanOf(sourceCode, node.test, [], true);
       if (known !== undefined && same(known ? node.consequent : node.alternate)) continue;
       return true;
     }
     if (node.type === 'SwitchCase' && (node.test === null || !same(node.test))) return true;
     if (node.type === 'LogicalExpression' && same(node.right)) {
-      const known = booleanOf(sourceCode, node.left);
+      const known = booleanOf(sourceCode, node.left, [], true);
       if ((node.operator === '&&' && known === true) || (node.operator === '||' && known === false)) continue;
       return true;
     }
     if (
       ((node.type === 'WhileStatement' || node.type === 'ForStatement') &&
         node.test !== null &&
-        booleanOf(sourceCode, node.test) !== true &&
+        booleanOf(sourceCode, node.test, [], true) !== true &&
         child === node.body) ||
       ((node.type === 'ForInStatement' || node.type === 'ForOfStatement') && child === node.body)
     )
@@ -2291,13 +2409,14 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     let rest = path;
     // `pw.test.skip`, or node:test's `test.describe`, whose module is also its `test` even when
     // `test` was imported by name.
-    const moduleLike = moduleOf(root) || (framework.defaultExport !== undefined && base === framework.defaultExport);
+    const isModule = moduleOf(root);
+    const moduleLike = isModule || (framework.defaultExport !== undefined && base === framework.defaultExport);
     const member = moduleLike ? framework.exports.get(path[0]) : undefined;
     if (member !== undefined || base === undefined) {
       base = member;
       rest = path.slice(1);
     }
-    if (base !== undefined && !isLocalVariable(sourceCode, root)) return { root: base, path: rest, args };
+    if (base !== undefined && (isModule || !isLocalVariable(sourceCode, root))) return { root: base, path: rest, args };
     const definition = declaredVariable(sourceCode, root)?.defs.find((def) => def.type === 'Variable');
     const declarator = definition?.node;
     if (
@@ -2363,7 +2482,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         });
       } else unreadable();
     } else if (value.type === 'ConditionalExpression') {
-      const condition = booleanOf(sourceCode, value.test);
+      const condition = booleanOf(sourceCode, value.test, [], true);
       if (condition !== false) recordRetryCounts(value.consequent, keys, path, scope);
       if (condition !== true) recordRetryCounts(value.alternate, keys, path, scope);
     } else if (value.type === 'ObjectExpression' && keys !== undefined && keys.size > 0) {
@@ -2393,7 +2512,8 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       }
     } else if (
       !(value.type === 'Literal' && (value.value === null || typeof value.value === 'boolean')) &&
-      !(value.type === 'Identifier' && value.name === 'undefined' && declaredWhere(sourceCode, value) === 'global')
+      !(value.type === 'Identifier' && value.name === 'undefined' && declaredWhere(sourceCode, value) === 'global') &&
+      !(value.type === 'UnaryExpression' && value.operator === 'void')
     )
       unreadable();
   };
@@ -2476,8 +2596,17 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
           nextLine = prev.loc.start.line;
         }
       }
+      const previous = fileTagBlocks.at(-1);
+      if (previous && block.includes(previous.comment)) {
+        for (const item of block) {
+          if (!previous.block.includes(item)) previous.block.push(item);
+        }
+        previous.tags.push(...tags);
+        previous.comment = comment;
+      } else {
+        fileTagBlocks.push({ comment, block, tags, loc });
+      }
       for (const item of block) fileTagComments.add(item);
-      fileTagBlocks.push({ comment, block, tags, loc });
     }
   }
   const callComments = (call: TSESTree.CallExpression, anchor = anchorOf(call)): Comment[] => {
@@ -2889,7 +3018,12 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     if (first.kind === 'test') addThisBody(args);
     const body = asFunction(args.findLast(isFunction));
     if (first.kind === 'describe' && body?.type === 'FunctionExpression') suiteBodies.add(body);
-    if (first.kind === 'describe') registerDescribeParam(body);
+    if (
+      first.kind === 'describe' &&
+      alternatives.every(({ members }) => !members.includes('each()') && !members.includes('for()'))
+    ) {
+      registerDescribeParam(body);
+    }
     const modifiers = new Map<string, boolean>();
     for (const modifier of new Set(branches.flatMap((branch) => [...branch.keys()]))) {
       modifiers.set(
@@ -2959,7 +3093,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     if (kind === 'test') addThisBody(args);
     const body = asFunction(args.findLast(isFunction));
     if (kind === 'describe' && body?.type === 'FunctionExpression') suiteBodies.add(body);
-    if (kind === 'describe') registerDescribeParam(body);
+    if (kind === 'describe' && !members.includes('each()') && !members.includes('for()')) registerDescribeParam(body);
     return { subject: makeSubject(kind, call, modifiers, tagInfo), infos };
   };
 
@@ -3078,7 +3212,8 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
    * declared inside a function.
    */
   const aliasValue = (callee: Node): Node | undefined => {
-    if (callee.type !== 'Identifier' || testNames.rootOf(callee)) return undefined;
+    if (callee.type !== 'Identifier' || (testNames.rootOf(callee) && !isLocalVariable(sourceCode, callee)))
+      return undefined;
     const seen = new Set<Node>();
     let value = declaredValue(sourceCode, callee);
     while (value !== undefined && !seen.has(value)) {
