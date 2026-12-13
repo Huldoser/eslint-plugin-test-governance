@@ -67,6 +67,6 @@ values that depend on imports or runtime data are outside the check.
 ## Options
 
 - `framework`: select Playwright.
-- `testFunctions`: name test functions supplied by your own fixtures.
+- `testFunctions` and `fixtureImports`: name test functions supplied by your own fixtures.
 - `ticket` and `placeholders`: validate tickets after `SERIAL:`.
 - `allowBlankLine` and `allowNotes`: apply the shared marker spacing and notes policy.

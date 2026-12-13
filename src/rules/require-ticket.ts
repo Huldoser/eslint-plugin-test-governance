@@ -24,9 +24,9 @@ export default createRule({
     hasSuggestions: true,
     schema: [],
     messages: {
-      missingReasonTicket: 'Start the skip reason with a tracking ticket, e.g. `{{example}}`.',
+      missingReasonTicket: 'Start the {{state}} reason with a tracking ticket, e.g. `{{example}}`.',
       invalidReasonTicket: "'{{ticket}}' is not a valid ticket prefix in this reason. Expected {{expected}}.",
-      reasonNotes: 'Only tickets are allowed in the skip reason unless allowNotes is enabled.',
+      reasonNotes: 'Only tickets are allowed in the {{state}} reason unless allowNotes is enabled.',
       missingMarker:
         "{{subject}} is in the '{{state}}' state but has no `// {{marker}}: <ticket>` comment directly above it, e.g. `// {{marker}}: {{example}}`.",
       missingReason:
@@ -42,7 +42,8 @@ export default createRule({
       dynamicTitle: "This title isn't static text, so its tags can't be checked. Use a string or template literal.",
       dynamicTags:
         "These tags can't be read in this file, so they can't be checked. Use strings, or constants declared in this file.",
-      invalidAnnotation: "'{{ticket}}' is not a valid ticket for the '{{state}}' state. Expected {{expected}}.",
+      invalidAnnotation:
+        "'{{ticket}}' is not a valid annotation ticket for the '{{state}}' state. Expected {{expected}}.",
       useAnnotation:
         'Put the ticket in an `{{type}}` annotation instead of a comment, so it reaches the test report, e.g. `{{example}}`.',
       missingAnnotation:
@@ -75,9 +76,11 @@ export default createRule({
         source.shape === 'meta'
           ? `meta: { ${type}: '${state.ticket.example}' }`
           : `annotation: { type: '${type}', description: '${state.ticket.example}' }`;
-      const markers = [...subject.markers, ...subject.regionMarkers].filter((m) => m.state === state);
+      const markers = [...subject.markers, ...subject.regionMarkers].filter(
+        (m) => m.state === state || (m.caseOf === state && m.tickets.at(0)?.result === 'ok'),
+      );
       for (const marker of markers) {
-        if (!reportOnce(`only:${marker.comment.range[0]}`)) continue;
+        if (!reportOnce(`only:${marker.keywordStart}`)) continue;
         const fix = subject.markers.includes(marker)
           ? moveToAnnotation(context.sourceCode, subject.node, marker, source, type)
           : undefined;
@@ -139,13 +142,11 @@ export default createRule({
         // Annotations are checked whenever a ticket is needed, whatever the markers say. A ticket valid for
         // another applicable state (such as a describe's skip alongside a test's tag state) is not rejected.
         for (const ticket of annotationTicketsOf(subject)) {
-          if (
-            applicableStates.every((s) => s.ticket.check(ticket.text) !== 'ok') &&
-            reportOnce(`annotation:${ticket.node.range[0]}`)
-          ) {
+          const results = applicableStates.map((s) => s.ticket.check(ticket.text));
+          if (results.every((r) => r !== 'ok') && reportOnce(`annotation:${ticket.node.range[0]}`)) {
             context.report({
               node: ticket.node,
-              messageId: 'invalidAnnotation',
+              messageId: results.includes('placeholder') ? 'placeholderTicket' : 'invalidAnnotation',
               data: { ticket: ticket.text, state: state.name, expected: state.ticket.expected },
             });
           }
@@ -161,7 +162,11 @@ export default createRule({
           const { tickets, extra } = parseTickets(text, node.range[0], state.ticket);
           const bad = tickets.find((ticket) => ticket.result !== 'ok');
           if (tickets.length === 0) {
-            context.report({ node, messageId: 'missingReasonTicket', data: { example: state.ticket.example } });
+            context.report({
+              node,
+              messageId: 'missingReasonTicket',
+              data: { state: state.name, example: state.ticket.example },
+            });
           } else if (bad) {
             context.report({
               node,
@@ -169,7 +174,7 @@ export default createRule({
               data: { ticket: bad.text, expected: state.ticket.expected },
             });
           } else if (extra && !options.allowNotes) {
-            context.report({ node, messageId: 'reasonNotes' });
+            context.report({ node, messageId: 'reasonNotes', data: { state: state.name } });
           }
           continue;
         }
@@ -228,10 +233,11 @@ export default createRule({
 
       // Markers are ticket-only unless notes are allowed. A marker with a broken ticket is
       // already reported above, so its extra text waits until the ticket is fixed.
-      if (options.allowNotes || annotationOnly) continue;
+      if (options.allowNotes) continue;
       for (const marker of [...subject.markers, ...subject.regionMarkers]) {
         const { extra, state } = marker;
         if (!extra || !state || !appliesTo(subject, state.name)) continue;
+        if (annotationOnly && subject.states.some((s) => s.state === state && s.required)) continue;
         if (marker.tickets.some((t) => t.result !== 'ok') || !reportOnce(`extra:${extra.range[0]}`)) continue;
         context.report({
           loc: {

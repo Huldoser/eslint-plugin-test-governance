@@ -38,25 +38,19 @@ export default createRule({
     for (const marker of analysis.idleRegionMarkers) {
       if (!trackedNote(marker)) markers.push({ marker, messageId: 'orphanedRegion', subject: '' });
     }
-    const anchorsWithMissing = new Set(
-      analysis.subjects
-        .filter((subject) => subject.kind !== 'file-tag' && missingStates(subject, options).length > 0)
-        .map((subject) => subject.anchor),
-    );
+    const annotationOnly = options.annotations?.only === true && options.framework.annotations !== undefined;
+    // A stray marker that marker-matches-state reports as a mismatch is not reported again here.
+    const mismatched = new Set<number>();
+    for (const subject of analysis.subjects) {
+      if (annotationOnly && (subject.kind === 'test' || subject.kind === 'describe')) continue;
+      if (missingStates(subject, options).length === 0) continue;
+      for (const marker of strayMarkers(subject, options)) mismatched.add(marker.keywordStart);
+    }
     const seen = new Set<number>();
     for (const subject of analysis.subjects) {
-      // A stray marker next to a missing one (including on a sibling sharing the same anchor) is a
-      // mismatch, reported by marker-matches-state.
-      if (
-        subject.kind === 'file-tag'
-          ? missingStates(subject, options).length > 0
-          : anchorsWithMissing.has(subject.anchor)
-      ) {
-        continue;
-      }
       const name = describeSubject(subject).replace(/^This/, 'this');
       for (const marker of strayMarkers(subject, options)) {
-        if (trackedNote(marker) || seen.has(marker.keywordStart)) continue;
+        if (trackedNote(marker) || mismatched.has(marker.keywordStart) || seen.has(marker.keywordStart)) continue;
         seen.add(marker.keywordStart);
         markers.push({ marker, messageId: 'orphaned', subject: name });
       }

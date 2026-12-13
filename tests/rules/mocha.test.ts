@@ -286,6 +286,25 @@ runRule('require-ticket (Cypress)', requireTicket, {
 runRule('require-ticket (WebdriverIO)', requireTicket, {
   valid: withOptions(webdriverio, [
     "// SKIP: TRADE-1\nit.skip('fills a limit order', async () => {\n  await browser.url('/orders');\n});",
+    // Cypress-only options (`retries`, `browser`, `tags`) do not apply to Mocha or WebdriverIO.
+    {
+      code: "it('fills a limit order', { retries: 2, browser: '!webkit', tags: '@new' }, async () => {});",
+      settings: settings({
+        framework: 'webdriverio',
+        states: { retry: true },
+        requireTicketForConditional: true,
+        customStates: { new: { when: '@new', marker: 'NEW' } },
+      }),
+    },
+    {
+      code: "it('fills a limit order', { retries: 2, browser: '!webkit', tags: '@new' }, () => {});",
+      settings: settings({
+        framework: 'mocha',
+        states: { retry: true },
+        requireTicketForConditional: true,
+        customStates: { new: { when: '@new', marker: 'NEW' } },
+      }),
+    },
   ]),
   invalid: withOptions(webdriverio, [
     { code: "xit('fills a limit order', async () => {});", errors: [missing('skip', 'SKIP')] },
@@ -312,7 +331,10 @@ runRule('marker-matches-state (Mocha)', markerMatchesState, {
 runRule('no-orphaned-marker (Mocha)', noOrphanedMarker, {
   valid: withOptions(mocha, [
     "// SKIP: TRADE-1\nit('fills a limit order', function () {\n  this.skip();\n});",
-    "// SKIP: TRADE-1\nit('fills a limit order', { browser: '!webkit' }, () => {});",
+    {
+      code: "// SKIP: TRADE-1\nit('fills a limit order', { browser: '!webkit' }, () => {});",
+      settings: settings(cypress),
+    },
   ]),
   invalid: withOptions(mocha, [
     {

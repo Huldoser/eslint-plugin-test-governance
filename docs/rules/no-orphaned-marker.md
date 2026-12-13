@@ -143,5 +143,5 @@ This rule has no options of its own. It reads the shared options described in th
   leftover marker from a sentence or a work comment.
 - `allowBlankLine`: whether a marker separated from the code below it by a blank line still belongs
   to that code.
-- `framework` and `testFunctions`: which functions count as the framework's `test`, and so which
+- `framework`, `testFunctions` and `fixtureImports`: which functions count as the framework's `test`, and so which
   files are test files.

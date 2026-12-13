@@ -26,6 +26,7 @@ const tables: Record<string, Table> = {
       'acme/trading-engine#4821',
       'group/sub/project#7',
       'https://example.com/x',
+      'https://tracker.example.com/issues/4821?priority=P-0',
       'http://jira/browse/TRADE-1',
       // A URL scheme is case-insensitive.
       'HTTPS://example.com/x',
@@ -39,6 +40,17 @@ const tables: Record<string, Table> = {
       'flaky',
       'ftp://example.com/x',
       'https://',
+      'https://a:badport/1',
+      'https://example.com',
+      'https://example.com/',
+      'https://example.com/#top',
+      'https://example.com/#/',
+      'https://example.com/#!/',
+      'https:///example.com/x',
+      'https://example.com\\x',
+      'https://user:pass@example.com/x',
+      './.#1',
+      '-/-#1',
       'acme#4821',
       '#4821x',
       'git+https://github.com/acme/trading-engine/issues/1',
@@ -50,6 +62,7 @@ const tables: Record<string, Table> = {
       'TRADE-123',
       'https://acme.atlassian.net/browse/TRADE-123',
       'https://acme.atlassian.net/browse/TRADE-123/',
+      'https://acme.atlassian.net/jira/software/projects/TRADE/issues/TRADE-123',
       'https://acme.atlassian.net/jira/software/projects/TRADE/boards/1?selectedIssue=TRADE-123',
       // Jira Server and Data Center under a path.
       'https://issues.example.com/jira/browse/TRADE-123',
@@ -94,6 +107,7 @@ const tables: Record<string, Table> = {
       '#4821',
       'acme/trading-engine#4821',
       'acme/trading-engine.js#1',
+      'alice_acme/repo#42',
       'https://github.com/acme/trading-engine/issues/4821',
       'https://github.com/acme/trading-engine/pull/7/',
       'Https://github.com/acme/trading-engine/issues/4821',
@@ -107,6 +121,10 @@ const tables: Record<string, Table> = {
       'https://github.com/acme/trading-engine/issues/4821x',
       'https://github.com/acme/trading-engine/blob/main/issues/1',
       'acme/trading-engine#4821x',
+      'a/..#1',
+      'https:///github.com/acme/repo/issues/1',
+      'https://github.com\\acme\\repo\\issues\\1',
+      'https://evil.com@github.com/acme/repo/issues/1',
     ],
   },
   'github enterprise': {
@@ -217,6 +235,7 @@ const tables: Record<string, Table> = {
       'TASK-123',
       'https://www.notion.so/TASK-123',
       'https://www.notion.so/Fix-stop-loss-rounding-1429989fe8ac4effbc8f57f56486db54',
+      'https://www.notion.so/Fix-1429989FE8AC4EFFBC8F57F56486DB54',
       'https://notion.so/acme/1429989fe8ac4effbc8f57f56486db54',
       'https://www.notion.so/acme/Fix-1429989f-e8ac-4eff-bc8f-57f56486db54',
       'https://acme.notion.site/Fix-stop-loss-1429989fe8ac4effbc8f57f56486db54',
@@ -231,6 +250,7 @@ const tables: Record<string, Table> = {
       'task-123',
       'https://www.notion.so/acme/9a1f0c2b3d4e4f5a8b6c7d8e9f0a1b2c?v=0b1c2d3e4f5a4b6c8d7e9f0a1b2c3d4e',
       'https://www.notion.so/acme/x?p=nope',
+      'https://www.notion.so/?p=1429989fe8ac4effbc8f57f56486db54',
       'https://acme.notion.site/',
       'https://acme.notion.site/my-custom-slug',
       'https://www.notion.so/Fix-1429989fe8ac4effbc8f57f56486db5',
@@ -347,6 +367,7 @@ const tables: Record<string, Table> = {
     accepts: [
       'TIX-001',
       'https://acme.monday.com/boards/1234567890/pulses/1234567891',
+      'https://acme.monday.com/boards/1234567890/views/987654321/pulses/1234567891',
       'https://acme.monday.com/boards/1234567890/pulses/1234567891/item_views/1',
     ],
     rejects: [
@@ -409,6 +430,8 @@ const tables: Record<string, Table> = {
       'https://3.basecamp.com/4821/buckets/4822/todos/4823',
       'https://3.basecamp.com/4821/buckets/4822/card_tables/cards/4823',
       'https://3.basecamp.com/4821/buckets/4822/card_tables/cards/4823#__recording_4824',
+      'https://4.basecamp.com/4821/buckets/4822/todos/4823',
+      'https://4.basecamp.com/4821/buckets/4822/card_tables/cards/4823',
     ],
     rejects: [
       'https://3.basecamp.com/4821/buckets/4822/messages/4823',
@@ -454,6 +477,7 @@ const tables: Record<string, Table> = {
       'https://community.openproject.org/projects/AGILE/work_packages/AGILE-1',
       'https://community.openproject.org/projects/AGILE/work_packages/AGILE-1/activity',
       'https://community.openproject.org/projects/openproject/work_packages/24971',
+      'https://community.openproject.org/projects/openproject/work_packages/details/24971/overview',
       'https://community.openproject.org/projects/AGILE/work_packages/24971/',
       'https://community.openproject.org/work_packages/24971',
       'https://community.openproject.org/wp/80962',
@@ -466,6 +490,7 @@ const tables: Record<string, Table> = {
     rejects: [
       'https://community.openproject.org/projects/AGILE',
       'https://community.openproject.org/projects/AGILE/work_packages',
+      'https://community.openproject.org/projects/AGILE/work_packages/bad/wp/123',
       'https://community.openproject.org/work_packages/AGILE-1x',
       'https://community.openproject.org/wp/agile-1',
       'https://community.openproject.org/news',
@@ -481,6 +506,7 @@ const tables: Record<string, Table> = {
     spec: { preset: 'bugzilla', host: 'bugzilla.acme.io' },
     accepts: [
       'https://bugzilla.acme.io/show_bug.cgi?id=4821',
+      'https://bugzilla.acme.io/show_bug.cgi?id=4821/',
       'https://bugzilla.acme.io/show_bug.cgi?id=4821#c0',
       'https://bugzilla.acme.io/bugzilla/show_bug.cgi?id=4821',
     ],
@@ -557,6 +583,7 @@ const tables: Record<string, Table> = {
       'RAY-341',
       'https://app.plane.so/acme/web-platform/issues/WEB-142',
       'https://app.plane.so/acme/web-platform/issues/48217363-6a5b-4b1e-9f8a-0123456789ab',
+      'https://app.plane.so/acme/web-platform/issues/48217363-6A5B-4B1E-9F8A-0123456789AB',
     ],
     rejects: ['web-142', '142', 'W-1', 'WEB-12x', 'https://app.plane.so/acme/web-platform/issues'],
   },
@@ -595,6 +622,7 @@ const tables: Record<string, Table> = {
       'https://evilacme.io/x',
       // The site's home page is no ticket.
       'https://www.wrike.com',
+      'https://www.wrike.com/#footer',
       'https://tracker.acme.io/',
       'https://example.com/x',
       'TRADE-1',
@@ -862,6 +890,12 @@ describe('placeholders', () => {
     { spec: { preset: 'linear' }, ticket: 'https://linear.app/acme/issue/ENG-0/fix-rounding' },
     { spec: { preset: 'github' }, ticket: 'https://github.com/acme/trading-engine/pull/0/' },
     { spec: { preset: 'basecamp' }, ticket: 'https://3.basecamp.com/4821/buckets/4822/todos/0' },
+    { spec: { preset: 'basecamp' }, ticket: 'https://4.basecamp.com/4821/buckets/4822/todos/0' },
+    { spec: { preset: 'any' }, ticket: 'https://tracker.example.com/#/issues/0?tab=1' },
+    { spec: { preset: 'any' }, ticket: 'https://tracker.example.com/#/browse/TRADE-0?tab=1' },
+    { spec: { preset: 'url', hosts: ['tracker.example.com'] }, ticket: 'https://tracker.example.com/#/open?id=0' },
+    { spec: { preset: 'any' }, ticket: 'https://www.notion.so/00000000-0000-0000-0000-000000000000' },
+    { spec: { preset: 'any' }, ticket: 'https://www.notion.so/Fix-login-00000000000000000000000000000000' },
     {
       spec: { preset: 'openproject', host: 'tracker.example.com' },
       ticket: 'https://tracker.example.com/projects/AGILE/work_packages/AGILE-0/activity',
@@ -887,6 +921,18 @@ describe('placeholders', () => {
   });
 
   it('ignores a # only at the start of the ticket', () => {
+    assert.equal(
+      compileTicketSpec([{ preset: 'jira', host: '*.atlassian.net' }], []).check(
+        'https://-foo.atlassian.net/browse/TRADE-1',
+      ),
+      'format',
+    );
+    assert.equal(
+      compileTicketSpec([{ preset: 'jira', host: '*.atlassian.net' }], []).check(
+        'https://foo!bar.atlassian.net/browse/TRADE-1',
+      ),
+      'format',
+    );
     assert.equal(compileTicketSpec([{ preset: 'azure-devops' }], ['AB4821']).check('AB#4821'), 'ok');
   });
 });
@@ -908,6 +954,10 @@ describe('messages', () => {
     assert.equal(expectedOf({ preset: 'numeric' }).expected, 'a number with 1 to 20 digits');
     assert.equal(expectedOf({ preset: 'numeric', minLength: 5, maxLength: 5 }).expected, 'a 5-digit number');
     assert.equal(expectedOf({ preset: 'pattern', pattern: 'X\\d+' }).expected, 'a ticket matching /X\\d+/');
+    assert.equal(
+      expectedOf({ preset: 'pattern', pattern: 'X\\d+', flags: 'i' }).expected,
+      'a ticket matching /X\\d+/i',
+    );
     assert.equal(
       compileTicketSpec([{ preset: 'jira' }, { preset: 'github' }], []).expected,
       'a Jira key like PROJ-123, or a Jira URL; or a GitHub issue like #4821 or owner/repo#4821, or an issue URL on github.com',

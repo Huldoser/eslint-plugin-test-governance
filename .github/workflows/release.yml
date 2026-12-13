@@ -103,6 +103,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run test:pack
+      - run: npm run docs:check
       - name: Check the plugin reports the same version
         run: |
           node --input-type=module -e "
@@ -178,7 +179,12 @@ jobs:
       # this workflow again.
       - name: Tag the released commit
         if: github.event_name == 'push' && github.ref_type == 'branch'
-        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+        run: |
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$TAG" > /dev/null; then
+            echo "Tag $TAG already exists."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
       - run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md

@@ -11,6 +11,7 @@ const policy = { framework: 'cypress' as const };
 runRule('require-ticket-for-error-suppression', rule, {
   valid: withOptions(policy, [
     `// SUPPRESS: EXAMPLE-123\n${call}`,
+    `// Suppress: third-party script noise\n// SUPPRESS: EXAMPLE-123\n${call}`,
     "Cypress.on('uncaught:exception', (error) => { if (error.known) return false; });",
     "Cypress.on('uncaught:exception', (error) => { expect(error.message).to.equal('expected'); return false; });",
     "Cypress.on('fail', () => false);",
@@ -43,7 +44,22 @@ runRule('require-ticket-for-error-suppression', rule, {
       `describe('example', () => { ${call} });`,
     ].map((code) => ({ code, errors: [{ messageId: 'missingTicket' }] })),
     { code: `// SUPPRESS:\n${call}`, errors: [{ messageId: 'missingTicket' }] },
-    { code: `// SUPPRESS: EXAMPLE-123 reason\n${call}`, errors: [{ messageId: 'extraText' }] },
+    {
+      code: `// SUPPRESS: EXAMPLE-123 reason\n${call}`,
+      errors: [
+        {
+          messageId: 'extraText',
+          data: { marker: 'SUPPRESS' },
+          suggestions: [
+            {
+              messageId: 'removeExtraText',
+              data: { text: 'reason' },
+              output: `// SUPPRESS: EXAMPLE-123\n${call}`,
+            },
+          ],
+        },
+      ],
+    },
     { code: `// SUPPRESS: TBD\n${call}`, errors: [{ messageId: 'placeholderTicket' }] },
     { code: `// SUPPRESS: wrong\n${call}`, errors: [{ messageId: 'invalidTicket' }] },
     {

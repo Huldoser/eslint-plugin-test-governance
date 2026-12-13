@@ -1,3 +1,4 @@
+import type { TSESTree } from '@typescript-eslint/utils';
 import { appliesTo, commentLines, directiveOf, ownedMarkers, parseTickets } from '../utils/analyze.ts';
 import { createRule } from '../utils/create-rule.ts';
 import { compileTicketSpec } from '../utils/tickets.ts';
@@ -64,18 +65,42 @@ export default createRule({
         }
       }
     }
+    const skipState = options.states.find((state) => state.name === 'skip');
+    if (skipState) {
+      for (const block of analysis.commentedOutTests) {
+        for (const marker of block.markers) {
+          if (marker.state === skipState || marker.caseOf === skipState) {
+            claim(marker.keywordStart, marker.comment.range[0]);
+          }
+        }
+      }
+    }
+    const claimDirectiveMarkers = (
+      declarations: readonly { comments: TSESTree.Comment[] }[],
+      keyword: string,
+    ): void => {
+      const pattern = new RegExp(`^\\s*(?:\\*\\s*)?${keyword}\\s*:`);
+      for (const { comments } of declarations) {
+        for (const comment of comments) {
+          if (commentLines(comment).some(({ text }) => pattern.test(text))) ownedComments.add(comment.range[0]);
+        }
+      }
+    };
+    claimDirectiveMarkers(analysis.serialGroups, 'SERIAL');
+    claimDirectiveMarkers(analysis.errorSuppressions, 'SUPPRESS');
 
     // `TODO`/`FIXME` in capitals counts with or without a colon. Other casings need the colon, so a
     // sentence that happens to start with "Todo" is not mistaken for a work comment. The keyword can
     // carry its ticket in parentheses, `TODO(TRADE-123): ...`, a common style that tools also use for
     // a name, `TODO(alice)`, which is not a ticket. Some teams put a space before the parenthesis.
-    const keywordRe =
-      keywords.length > 0
-        ? new RegExp(
-            `^(\\s*\\*?\\s*)(${keywords.map(escapeRegExp).join('|')})(?:\\s*\\(([^)]*)\\)\\s*:?|\\s*:|(?=\\s|$))`,
-            'i',
-          )
-        : undefined;
+    const buildKeywordRe = (list: readonly string[]): RegExp =>
+      new RegExp(
+        `^(\\s*(?:\\*\\s*)?)(${list.map(escapeRegExp).join('|')})(?:\\s*\\(([^)]*)\\)\\s*:?|\\s*:|(?=\\s|$))`,
+        'i',
+      );
+    const keywordRe = keywords.length > 0 ? buildKeywordRe(keywords) : undefined;
+    // When `keywords` is empty but `ticketedDisables` is active, tracked directives still accept `TODO: <ticket>`.
+    const directiveRe = keywordRe ?? buildKeywordRe(['TODO']);
 
     /**
      * `TODO(TRADE-1, TRADE-2): text`: the tickets are in the parentheses, and anything after them, from the
@@ -86,22 +111,31 @@ export default createRule({
       start: number,
       open: number,
       inParens: string,
+      keepColon: boolean,
     ): ReturnType<typeof parseTickets> {
       const parsed = parseTickets(inParens, start + open + 1, matcher);
       const close = open + inParens.length + 2;
-      const note = line
-        .slice(close)
-        .replace(/^\s*:?/, '')
-        .trim();
+      const tail = line.slice(close);
+      const afterColon = tail.replace(/^\s*:?/, '');
+      const colonLen = tail.length - afterColon.length;
+      const note = afterColon.trim();
       if (note === '' || parsed.extra) return parsed;
-      return { ...parsed, extra: { text: note, range: [start + close, start + line.trimEnd().length] } };
+      const extraStart = start + close + (keepColon ? colonLen : 0);
+      return { ...parsed, extra: { text: note, range: [extraStart, start + line.trimEnd().length] } };
     }
 
     for (const comment of sourceCode.getAllComments()) {
       let handled = ownedComments.has(comment.range[0]);
-      if (keywordRe) {
+      const directive = directiveOf(comment);
+      const trackedDisable =
+        options.ticketedDisables.size > 0 &&
+        directive !== undefined &&
+        directive.kind !== 'eslint-enable' &&
+        (directive.rules.length === 0 || directive.rules.some((name) => options.ticketedDisables.has(name)));
+      const activeRe = keywordRe ?? (trackedDisable ? directiveRe : undefined);
+      if (activeRe) {
         for (const { text: line, start } of commentLines(comment)) {
-          const match = keywordRe.exec(line);
+          const match = activeRe.exec(line);
           if (!match) continue;
           const [whole, indent, keyword] = match;
           if (owned.has(start + indent.length)) continue;
@@ -114,7 +148,13 @@ export default createRule({
           const { tickets, extra } =
             inParens === undefined
               ? parseTickets(line.slice(whole.length), start + whole.length, matcher)
-              : parseParenthesized(line, start, whole.indexOf('(', indent.length + keyword.length), inParens);
+              : parseParenthesized(
+                  line,
+                  start,
+                  whole.indexOf('(', indent.length + keyword.length),
+                  inParens,
+                  keyword !== upper,
+                );
           const loc = {
             start: sourceCode.getLocFromIndex(start + indent.length),
             end: sourceCode.getLocFromIndex(start + line.trimEnd().length),
@@ -150,14 +190,7 @@ export default createRule({
           }
         }
       }
-      const directive = directiveOf(comment);
-      if (
-        !handled &&
-        options.ticketedDisables.size > 0 &&
-        directive &&
-        directive.kind !== 'eslint-enable' &&
-        (directive.rules.length === 0 || directive.rules.some((name) => options.ticketedDisables.has(name)))
-      ) {
+      if (!handled && trackedDisable) {
         context.report({
           loc: comment.loc,
           messageId: 'missingDirectiveTicket',

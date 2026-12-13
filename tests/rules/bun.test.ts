@@ -1,4 +1,5 @@
 import limitRetries from '../../src/rules/limit-retries.ts';
+import noOrphanedMarker from '../../src/rules/no-orphaned-marker.ts';
 import requireTicket from '../../src/rules/require-ticket.ts';
 import { runRule, withOptions } from '../helpers.ts';
 
@@ -42,6 +43,8 @@ runRule('Bun test states', requireTicket, {
   invalid: [
     ...withOptions(bun, [
       { code: "import { test as check } from 'bun:test'; check.skip('missing');", errors: [missing] },
+      { code: "import { test } from 'bun:test'; test('title-only todo');", errors: [missing] },
+      { code: "import { it } from 'bun:test'; it('title-only todo');", errors: [missing] },
       { code: "import * as bun from 'bun:test'; bun.test.todo('missing');", errors: [missing] },
       { code: "const { test } = require('bun:test'); test.skip('missing', () => {});", errors: [missing] },
       { code: "xdescribe('missing', () => {});", errors: [missing] },
@@ -91,4 +94,11 @@ runRule('Bun retry ceilings', limitRetries, {
       errors: [{ messageId: 'excessiveRetries', data: { count: 4, max: 2 } }],
     },
   ]),
+});
+
+runRule('Bun imported 3rd-arg options (no-orphaned-marker)', noOrphanedMarker, {
+  valid: withOptions({ ...bun, states: { retry: true } }, [
+    "import { test } from 'bun:test';\nimport { retryOpts } from './opts';\n// RETRY: PROJ-1\ntest('flaky', () => {}, retryOpts);",
+  ]),
+  invalid: [],
 });

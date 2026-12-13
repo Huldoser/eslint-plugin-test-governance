@@ -69,8 +69,24 @@ runRule('require-ticket', rule, {
     },
     { code: "test.skip(true, 'TBD');", errors: [{ messageId: 'placeholderTicket' }] },
     { code: "test.skip(true, 'not-a-ticket');", errors: [{ messageId: 'invalidReasonTicket' }] },
-    { code: "test.skip(true, '');", errors: [{ messageId: 'missingReasonTicket' }] },
-    { code: "test.skip(true, 'EXAMPLE-123 note');", errors: [{ messageId: 'reasonNotes' }] },
+    {
+      code: "test.skip(true, '');",
+      errors: [{ messageId: 'missingReasonTicket', data: { state: 'skip', example: 'PROJ-123' } }],
+    },
+    {
+      code: "test.skip(true, 'EXAMPLE-123 note');",
+      errors: [{ messageId: 'reasonNotes', data: { state: 'skip' } }],
+    },
+    {
+      code: "test.fail(true, '');",
+      settings: { 'test-governance': { states: { fail: true } } },
+      errors: [{ messageId: 'missingReasonTicket', data: { state: 'fail', example: 'PROJ-123' } }],
+    },
+    {
+      code: "test.slow(true, 'EXAMPLE-123 note');",
+      settings: { 'test-governance': { states: { slow: true } } },
+      errors: [{ messageId: 'reasonNotes', data: { state: 'slow' } }],
+    },
     { code: 'test.skip(true, dynamic);', errors: [{ messageId: 'missingMarker' }] },
     { code: 'test.skip(true);', errors: [{ messageId: 'missingMarker' }] },
     { code: "test.skip('EXAMPLE-123', () => {});", errors: [{ messageId: 'missingMarker' }] },

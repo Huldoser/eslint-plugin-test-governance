@@ -204,7 +204,10 @@ const EMPTY = {};
  * and the result is cached per settings object, so the rules share one compile.
  */
 export function resolveOptions(settings: unknown): ResolvedOptions {
-  const shared = ((settings as Record<string, unknown> | undefined)?.[SETTINGS_KEY] ?? EMPTY) as GovernanceOptions;
+  const raw = (settings as Record<string, unknown> | undefined)?.[SETTINGS_KEY];
+  if (raw === undefined) return compileOptions(EMPTY as GovernanceOptions);
+  if (raw === null || typeof raw !== 'object') return compileOptions(raw as GovernanceOptions);
+  const shared = raw as GovernanceOptions;
   let resolved = cache.get(shared);
   if (!resolved) {
     resolved = compileOptions(shared);
@@ -350,12 +353,15 @@ function presetProblems(ticket: TicketSpec | TicketSpec[] | undefined, path: str
 function crossFieldProblems(options: GovernanceOptions): string[] {
   // `options` comes from user settings, so at runtime it can be anything; the schema reports a non-object.
   const raw: unknown = options;
-  if (typeof raw !== 'object' || raw === null) return [];
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return [];
   const problems = presetProblems(options.ticket, 'ticket');
-  for (const [name, override] of Object.entries(options.states ?? {})) {
-    const state: unknown = override;
-    if (typeof state === 'object' && state !== null) {
-      problems.push(...presetProblems((state as StateOverride).ticket, `states.${name}.ticket`));
+  const rawStates: unknown = options.states;
+  if (typeof rawStates === 'object' && rawStates !== null && !Array.isArray(rawStates)) {
+    for (const [name, override] of Object.entries(rawStates)) {
+      if (!Object.hasOwn(BUILTIN_STATES, name)) continue;
+      if (typeof override === 'object' && override !== null) {
+        problems.push(...presetProblems((override as StateOverride).ticket, `states.${name}.ticket`));
+      }
     }
   }
   // An unknown framework is the schema's to report.
@@ -367,14 +373,29 @@ function crossFieldProblems(options: GovernanceOptions): string[] {
       `annotations.only needs a framework with annotations, "playwright" or "vitest" (got "${framework.name}")`,
     );
   }
-  for (const [name, custom] of Object.entries(options.customStates ?? {})) {
-    if ((custom as CustomState | undefined) === undefined) continue;
-    if ((BUILTIN_STATE_NAMES as readonly string[]).includes(name)) {
-      problems.push(
-        `customStates.${name} reuses the name of the built-in "${name}" state; give it another name, or use states.${name} to change the built-in`,
-      );
+  const rawCustomStates: unknown = options.customStates;
+  if (typeof rawCustomStates === 'object' && rawCustomStates !== null && !Array.isArray(rawCustomStates)) {
+    for (const [stateName, custom] of Object.entries(rawCustomStates)) {
+      if ((custom as CustomState | undefined) === undefined) continue;
+      if (stateName.trim() === '') {
+        problems.push('customStates keys must be non-empty state names');
+        continue;
+      }
+      if ((BUILTIN_STATE_NAMES as readonly string[]).includes(stateName)) {
+        problems.push(
+          `customStates.${stateName} reuses the name of the built-in "${stateName}" state; give it another name, or use states.${stateName} to change the built-in`,
+        );
+      }
+      problems.push(...presetProblems((custom as CustomState | null)?.ticket, `customStates.${stateName}.ticket`));
     }
-    problems.push(...presetProblems((custom as CustomState | null)?.ticket, `customStates.${name}.ticket`));
+  }
+  const rawFixtureImports: unknown = options.fixtureImports;
+  if (typeof rawFixtureImports === 'object' && rawFixtureImports !== null && !Array.isArray(rawFixtureImports)) {
+    for (const [source, names] of Object.entries(rawFixtureImports)) {
+      if (names !== undefined && source.trim() === '') {
+        problems.push('fixtureImports keys must be non-empty module specifiers');
+      }
+    }
   }
   return problems;
 }
@@ -424,8 +445,9 @@ export function compileOptions(options: GovernanceOptions): ResolvedOptions {
     if (markers.has(state.marker)) throw new ConfigError(`two states use the marker "${state.marker}".`);
     markers.add(state.marker);
     if (state.tag !== undefined) {
-      if (tags.has(state.tag)) throw new ConfigError(`two states use the tag "${state.tag}".`);
-      tags.add(state.tag);
+      const normalized = state.tag.toLowerCase();
+      if (tags.has(normalized)) throw new ConfigError(`two states use the tag "${state.tag}".`);
+      tags.add(normalized);
     }
   }
 
@@ -434,7 +456,11 @@ export function compileOptions(options: GovernanceOptions): ResolvedOptions {
   return {
     framework,
     testFunctions: new Set(options.testFunctions ?? framework.testFunctions),
-    fixtureImports: new Map(Object.entries(options.fixtureImports ?? {})),
+    fixtureImports: new Map(
+      (Object.entries(options.fixtureImports ?? {}) as [string, string[] | undefined][]).filter(
+        (entry): entry is [string, string[]] => entry[1] !== undefined,
+      ),
+    ),
     states,
     knownTags: options.knownTags ?? [],
     maxRetries: options.maxRetries ?? 2,

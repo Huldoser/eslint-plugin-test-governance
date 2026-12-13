@@ -4,10 +4,10 @@
 // TypeScript 5.0, the oldest version the type declarations support, and with the latest TypeScript.
 // Usage: node scripts/pack-smoke.mjs [--eslint 9]
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { formatResults } from '../tests/fixtures/format.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -30,6 +30,8 @@ try {
   const [{ filename }] = Array.isArray(packed) ? packed : Object.values(packed);
   const project = path.join(work, 'sample-project');
   cpSync(path.join(root, 'tests/fixtures/sample-project'), project, { recursive: true });
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const parserSpec = `@typescript-eslint/parser@${pkg.devDependencies['@typescript-eslint/parser']}`;
   npm(
     [
       'install',
@@ -37,13 +39,31 @@ try {
       '--no-fund',
       path.join(work, filename),
       `eslint@${eslintVersion}`,
-      '@typescript-eslint/parser',
+      parserSpec,
       `typescript@${OLDEST_TYPESCRIPT}`,
     ],
     project,
   );
 
-  const { ESLint } = await import(pathToFileURL(path.join(project, 'node_modules/eslint/lib/api.js')).href);
+  // Verify the published declaration files contain no `.ts` relative specifiers.
+  const dtsRoot = path.join(project, 'node_modules/eslint-plugin-test-governance/dist');
+  const checkDts = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        checkDts(full);
+      } else if (entry.name.endsWith('.d.ts')) {
+        const text = readFileSync(full, 'utf8');
+        if (/\b(?:from\s+|import\s*\(\s*)['"]\.\.?\/[^'"]+\.ts['"]/.test(text)) {
+          console.error(`Packed declaration still contains a .ts import: ${path.relative(dtsRoot, full)}`);
+          process.exitCode = 1;
+        }
+      }
+    }
+  };
+  checkDts(dtsRoot);
+
+  const { ESLint } = createRequire(path.join(project, 'package.json'))('eslint');
   const expected = readFileSync(path.join(root, 'tests/__snapshots__/sample-project.txt'), 'utf8');
   console.log(`Packed ${filename}, linting with ESLint ${ESLint.version}.`);
 
@@ -63,14 +83,31 @@ try {
   writeFileSync(
     path.join(project, 'eslint.config.check.ts'),
     [
-      "import testGovernance, { configure, type GovernanceOptions } from 'eslint-plugin-test-governance';",
+      'import testGovernance, {',
+      '  configure,',
+      '  rules,',
+      '  type ConfigName,',
+      '  type CustomState,',
+      '  type FlatConfig,',
+      '  type FrameworkName,',
+      '  type GovernanceOptions,',
+      '  type RuleName,',
+      '  type StateOverride,',
+      '  type TestGovernancePlugin,',
+      '  type TicketSpec,',
+      "} from 'eslint-plugin-test-governance';",
       '',
-      'const options: GovernanceOptions = {',
-      "  framework: 'playwright',",
-      "  customStates: { review: { when: '@needs-review', marker: 'REVIEW' } },",
-      "  ticket: { preset: 'jira', projects: ['TRADE'] },",
-      '};',
-      'export default [configure(options), testGovernance.configs.playwright];',
+      "const framework: FrameworkName = 'playwright';",
+      "const configName: ConfigName = 'playwright';",
+      "const ruleName: RuleName = 'require-ticket';",
+      "const ticket: TicketSpec = { preset: 'jira', projects: ['TRADE'] };",
+      "const custom: CustomState = { when: '@needs-review', marker: 'REVIEW' };",
+      'const override: StateOverride = { enabled: true };',
+      'const options: GovernanceOptions = { framework, states: { fail: override }, customStates: { review: custom }, ticket };',
+      'const plugin: TestGovernancePlugin = testGovernance;',
+      'const configured: FlatConfig = configure(options);',
+      'export const checkedRule = rules[ruleName];',
+      'export default [configured, plugin.configs[configName]];',
       '',
     ].join('\n'),
   );

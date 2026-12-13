@@ -15,23 +15,6 @@ export function keywordRange(marker: Marker): TSESTree.Range {
  */
 export function removeMarkerComment(sourceCode: SourceCode, marker: Marker): TSESLint.RuleFix {
   const { comment, line: index } = marker;
-  const lines = commentLines(comment);
-  if (lines.some(({ text }, i) => i !== index && /[^\s*]/.test(text))) {
-    const { start, text } = lines[index];
-    if (index === 0) {
-      // A JSDoc comment keeps the `*` of its `/**`.
-      return { range: [start + text.search(/[^*]/), start + text.length], text: '' };
-    }
-    const previous = lines[index - 1];
-    const end = index === lines.length - 1 ? text.trimEnd().length : text.length;
-    return { range: [previous.start + previous.text.length, start + end], text: '' };
-  }
-  const description = directiveOf(comment)?.description;
-  if (description) {
-    // `//` and `/*` are both two characters; a block comment keeps the space before its `*/`.
-    const valueStart = comment.range[0] + 2;
-    return { range: [valueStart + description.separator, valueStart + comment.value.trimEnd().length], text: '' };
-  }
   const { text } = sourceCode;
   const lineStart = sourceCode.getIndexFromLoc({ line: comment.loc.start.line, column: 0 });
   const lineEnd =
@@ -40,13 +23,44 @@ export function removeMarkerComment(sourceCode: SourceCode, marker: Marker): TSE
       : text.length;
   const aloneOnLine =
     text.slice(lineStart, comment.range[0]).trim() === '' && text.slice(comment.range[1], lineEnd).trim() === '';
+  // When removing a span inside an inline multiline block comment would eliminate its only line break,
+  // keep a line break so Automatic Semicolon Insertion behaves the same.
+  const replacementInside = (range: TSESTree.Range): TSESLint.RuleFix => {
+    const removedBreak = /(?:\r\n|[\r\n\u2028\u2029])/.exec(text.slice(range[0], range[1]));
+    const remaining = text.slice(comment.range[0], range[0]) + text.slice(range[1], comment.range[1]);
+    const keepBreak =
+      !aloneOnLine && removedBreak !== null && !/(?:\r\n|[\r\n\u2028\u2029])/.test(remaining) ? removedBreak[0] : '';
+    return { range, text: keepBreak };
+  };
+  const lines = commentLines(comment);
+  if (lines.some(({ text: lineText }, i) => i !== index && /[^\s*]/.test(lineText))) {
+    const { start, text: lineText } = lines[index];
+    if (index === 0) {
+      // A JSDoc comment keeps the `*` of its `/**`.
+      return replacementInside([start + lineText.search(/[^*]/), start + lineText.length]);
+    }
+    const previous = lines[index - 1];
+    const end = index === lines.length - 1 ? lineText.trimEnd().length : lineText.length;
+    return replacementInside([previous.start + previous.text.length, start + end]);
+  }
+  const description = directiveOf(comment)?.description;
+  if (description) {
+    // `//` and `/*` are both two characters; a block comment keeps the space before its `*/`.
+    const valueStart = comment.range[0] + 2;
+    return replacementInside([valueStart + description.separator, valueStart + comment.value.trimEnd().length]);
+  }
   if (aloneOnLine) return { range: [lineStart, lineEnd], text: '' };
-  const prev = text.charAt(comment.range[0] - 1);
-  const next = text.charAt(comment.range[1]);
+  // A multiline block comment acts as a line terminator for ASI, so keep its line break when removed inline.
+  const lineBreak = /(?:\r\n|[\r\n\u2028\u2029])/.exec(comment.value);
+  if (lineBreak) return { range: comment.range, text: lineBreak[0] };
+  const prev = Array.from(text.slice(Math.max(0, comment.range[0] - 2), comment.range[0])).at(-1) ?? '';
+  const next = Array.from(text.slice(comment.range[1], comment.range[1] + 2)).at(0) ?? '';
   const needsSpace =
     (ID_CHAR_RE.test(prev) && ID_CHAR_RE.test(next)) ||
     (/\d/.test(prev) && next === '.') ||
-    (/[+\-/]/.test(prev) && prev === next);
+    (/[+\-/]/.test(prev) && prev === next) ||
+    (prev === '<' && next === '!') ||
+    ((prev === '!' || prev === '>') && next === '=');
   return { range: comment.range, text: needsSpace ? ' ' : '' };
 }
 
@@ -63,12 +77,17 @@ export function indentOf(sourceCode: SourceCode, comment: TSESTree.Comment): str
   return line.slice(0, line.length - line.trimStart().length);
 }
 
-const ID_CHAR_RE = /[\p{ID_Continue}$]/u;
+const ID_CHAR_RE = /[\p{ID_Continue}$\\]/u;
 
 const IDENTIFIER_RE = /^[A-Za-z_$][\w$]*$/;
 
 function quote(text: string): string {
-  return `'${text.replace(/[\\']/g, '\\$&').replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`;
+  return `'${text
+    .replace(/[\\']/g, '\\$&')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')}'`;
 }
 
 /**
