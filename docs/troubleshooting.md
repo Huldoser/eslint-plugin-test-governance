@@ -29,13 +29,12 @@ into a title can be fixed at its definition, including when several titles share
 after `--fix`; see [tag fixes](rules/consistent-tag-names.md) for the distinction.
 
 Other changes are editor suggestions that you choose individually: removing a leftover marker,
-removing a note after a valid ticket, renaming a wrong-state marker, adding another state's marker,
-or moving a ticket into an annotation. They do not run with `--fix`. See
+removing a note after a valid ticket, uppercasing a lowercase marker, renaming a wrong-state marker,
+adding another state's marker, or moving a ticket into an annotation. They do not run with `--fix`. See
 [ESLint's rule suggestions](https://eslint.org/docs/latest/use/core-concepts#rule-suggestions).
 
-A missing ticket needs a real issue from your tracker; the plugin cannot create one. Missing-ticket
-and lowercase-marker diagnostics do not offer suggestions. For a lowercase marker such as
-`// skip: TRADE-123`, write `// SKIP: TRADE-123` yourself.
+A missing ticket needs a real issue from your tracker; the plugin cannot create one, so
+missing-ticket diagnostics do not offer suggestions.
 
 ## Adopt in an existing suite
 

@@ -78,7 +78,7 @@ test.describe('orders ${i}', { tag: '@smoke' }, () => {
     // `this.skip()` in hooks, tests and nested functions, pending tests, tags and other context calls.
     block: (i) => `
 const TITLE_${i} = 'settles order ${i}';
-describe('orders ${i}', { tags: '@smoke' }, function () {
+describe('orders ${i}', function () {
   beforeEach(function () {
     if (!process.env.BROKER_URL) this.skip();
   });

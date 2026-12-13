@@ -238,7 +238,11 @@ const jest: Framework = {
   playwright: false,
 };
 
-const BUN_FUNCTIONS = new Map([...JEST_FUNCTIONS].filter(([name]) => name !== 'fit' && name !== 'fdescribe'));
+const BUN_FUNCTIONS = new Map<string, Root>([
+  ...[...JEST_FUNCTIONS].filter(([name]) => name !== 'fit' && name !== 'fdescribe'),
+  ['test', { ...TEST, todoWithoutBody: true }],
+  ['it', { ...TEST, todoWithoutBody: true }],
+]);
 const BUN_MODES = ['only', 'skip', 'todo', 'concurrent', 'serial'];
 const BUN_CONDITIONS = ['if', 'runIf', 'skipIf', 'todoIf', 'concurrentIf', 'serialIf'];
 const BUN_FACTORIES = ['each', 'for', ...BUN_CONDITIONS];
@@ -342,7 +346,7 @@ const MOCHA_EXPORTS = new Map<string, Root>([
   ),
 ]);
 
-/** Mocha, and Cypress and WebdriverIO, which run their tests on Mocha. */
+/** Shared Mocha base; Cypress adds its own test options (`browser`, `tags`, `retries`). */
 const mocha: Omit<Framework, 'name'> = {
   ownsModule: (source) => source === 'mocha',
   exports: MOCHA_EXPORTS,
@@ -358,13 +362,10 @@ const mocha: Omit<Framework, 'name'> = {
   describeMembers: new Set(['only', 'skip']),
   factories: new Set(),
   effects: effects([['skip', 'skip']]),
-  // Cypress's `{ browser: '!webkit' }` runs the test only in some browsers.
-  optionEffects: new Map([['browser', 'skip']]),
+  optionEffects: new Map(),
   anyOptionValue: false,
   exclusiveStates: [],
   optionalTitle: false,
-  // @cypress/grep's `{ tags: '@smoke' }`, written with the `@`.
-  tagKey: 'tags',
   plainTags: false,
   subtests: false,
   skipWithoutBody: true,
@@ -372,8 +373,6 @@ const mocha: Omit<Framework, 'name'> = {
   thisMethods: new Set(['skip']),
   todoWithoutBody: true,
   runtimeFunctions: new Map(),
-  // Cypress's `{ retries: 2 }` or `{ retries: { runMode: 2, openMode: 0 } }`; Mocha itself takes no options.
-  retryOption: 'retries',
   retryCall: 'this.retries',
   states: new Set(['skip', 'todo', 'retry']),
   playwright: false,
@@ -494,7 +493,16 @@ export const FRAMEWORKS: Record<FrameworkName, Framework> = {
   jest,
   vitest,
   mocha: { name: 'mocha', ...mocha },
-  cypress: { name: 'cypress', ...mocha },
+  cypress: {
+    name: 'cypress',
+    ...mocha,
+    // Cypress's `{ browser: '!webkit' }` runs the test only in some browsers.
+    optionEffects: new Map([['browser', 'skip']]),
+    // @cypress/grep's `{ tags: '@smoke' }`, written with the `@`.
+    tagKey: 'tags',
+    // Cypress's `{ retries: 2 }` or `{ retries: { runMode: 2, openMode: 0 } }`.
+    retryOption: 'retries',
+  },
   webdriverio: { name: 'webdriverio', ...mocha },
   'node-test': nodeTest,
   jasmine,

@@ -25,6 +25,7 @@ checks that reference locally; your team still needs to review the issue and dec
 | Track lint exceptions              | [`comments.ticketedDisables`](rules/require-ticket-in-comments.md#tickets-for-selected-lint-suppressions)         | Connects selected lint suppressions to follow-up work. A ticket does not establish that disabling the rule is safe.                            |
 | Track blanket error suppression    | [`require-ticket-for-error-suppression`](rules/require-ticket-for-error-suppression.md)                           | Makes a broad Cypress exception traceable. The rule checks only the documented handler forms and does not assess their safety.                 |
 | Track disabled snapshot assertions | [Snapshot suppression](rules/require-ticket-for-snapshot-suppression.md)                                          | Requires a ticket where a Playwright project opts out of snapshot comparisons.                                                                 |
+| Track excluded spec files          | [Named spec exclusions](rules/require-ticket-for-spec-exclusion.md)                                               | Requires a ticket where a runner configuration excludes a named spec file.                                                                     |
 | Track serial groups                | [Serial groups](rules/require-ticket-for-serial-groups.md)                                                        | Requires a ticket where a Playwright suite opts into skipping later tests after a failure and retrying the group together.                     |
 
 `fail`, `slow` and `retry` states are opt-in. Expected failures, extra execution time and retries can
@@ -44,14 +45,14 @@ judge whether the stated reason justifies skipping the test.
 ## TypeScript
 
 For a new project on Node 24 or later, install the parser and a compatible TypeScript version
-alongside ESLint and the plugin. This combination uses the versions tested together in development:
+alongside ESLint and the plugin:
 
 ```sh
-npm install --save-dev eslint@10 eslint-plugin-test-governance @typescript-eslint/parser@8.73.0 typescript@~6.0.0
+npm install --save-dev eslint@10 eslint-plugin-test-governance @typescript-eslint/parser typescript
 ```
 
 For an existing TypeScript project, check the parser's peer range with
-`npm view @typescript-eslint/parser@8.73.0 peerDependencies` before changing the compiler.
+`npm view @typescript-eslint/parser peerDependencies` before changing the compiler.
 On Node 22.12 use `eslint@9` in the install command.
 
 You can use a JavaScript config file even when the tests are TypeScript. Add this configuration to your existing
@@ -227,7 +228,7 @@ and markers. The table shows Playwright's default for `testFunctions`; the
 | `knownTags`                   | `string[]`                                                      | `[]`                              | See [knownTags details](#knowntags).                                                                                                                                                                                                                    |
 | `maxRetries`                  | `number`                                                        | `2`                               | Maximum retry count for the opt-in [limit-retries](rules/limit-retries.md) rule. A non-negative integer; `0` forbids retries.                                                                                                                           |
 | `reportUnreadableRetries`     | `boolean`                                                       | `false`                           | Report explicit retry counts the enabled ceiling rule cannot verify.                                                                                                                                                                                    |
-| `allowedSpecExclusions`       | `string[]`                                                      | `[]`                              | Exact Playwright `testIgnore` or Vitest `test.exclude` strings exempt from [spec exclusion tickets](rules/require-ticket-for-spec-exclusion.md).                                                                                                        |
+| `allowedSpecExclusions`       | `string[]`                                                      | `[]`                              | Exact exclusion strings exempt from [spec exclusion tickets](rules/require-ticket-for-spec-exclusion.md) across supported runner configs.                                                                                                               |
 | `checkConfigRetries`          | `boolean`                                                       | `false`                           | Include supported runner config exports in [limit-retries](rules/limit-retries.md#runner-configuration-files). Apply only to selected config files.                                                                                                     |
 | `ticketsFromReasons`          | `boolean`                                                       | `false`                           | Accept ticket prefixes in supported runtime skip reasons when no marker or annotation supplies one. See [native reason tickets](rules/require-ticket.md#tickets-from-native-reasons).                                                                   |
 | `requireTicketForConditional` | `boolean`                                                       | `false`                           | See [requireTicketForConditional details](#requireticketforconditional).                                                                                                                                                                                |
@@ -367,7 +368,7 @@ Migrating from `lifecycleTags` or `states.new` / `states.quarantined`? See the
 | `redmine`      | `#123`, `#123-4` and `#123#note-4` (a note), `##123`; with `host`, `https://<host>/issues/123` (also under a path)                                                            | `host`, needed for links                                                                                                           |
 | `monday`       | item links, `https://<account>.monday.com/boards/<board>/pulses/<item>`, and custom keys such as `TIX-001`                                                                    | `prefixes` for custom keys                                                                                                         |
 | `youtrack`     | `KT-123`, `https://<host>/issue/KT-123/...` or `/projects/KT/issues/KT-123` (also under a path, as in `/youtrack/issue/KT-123`)                                               | `projects`; `host` for Server or a custom domain (`youtrack.jetbrains.com`, `*.youtrack.cloud` and `*.myjetbrains.com` by default) |
-| `basecamp`     | to-do and card links, `https://3.basecamp.com/<account>/buckets/<project>/todos/<id>` or `/card_tables/cards/<id>`                                                            |                                                                                                                                    |
+| `basecamp`     | to-do and card links on `3.basecamp.com` or `4.basecamp.com`, e.g. `https://3.basecamp.com/<account>/buckets/<project>/todos/<id>` or `/card_tables/cards/<id>`               |                                                                                                                                    |
 | `shortcut`     | `sc-123`, `[sc-123]`, `https://app.shortcut.com/<workspace>/story/123/...`                                                                                                    |                                                                                                                                    |
 | `openproject`  | `#4821`, `AGILE-1`; with `host`, `/projects/<identifier>/work_packages/AGILE-1`, `/work_packages/4821` or `/wp/AGILE-1`, also under an installation base path                 | `host`, needed for links                                                                                                           |
 | `bugzilla`     | bug numbers `4821`; with `host`, `https://<host>/show_bug.cgi?id=4821`, also under a path as in `/bugzilla/show_bug.cgi`                                                      | `host`, needed for links                                                                                                           |

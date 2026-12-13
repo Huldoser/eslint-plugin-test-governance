@@ -103,11 +103,9 @@ runRule('require-ticket (analysis regressions)', rule, {
       errors: [
         missing(),
         {
-          messageId: 'invalidAnnotation',
+          messageId: 'placeholderTicket',
           data: {
             ticket: 'TBD',
-            state: 'skip',
-            expected: 'a ticket key like PROJ-123, an issue like #4821 or owner/repo#4821, or a URL',
           },
         },
       ],

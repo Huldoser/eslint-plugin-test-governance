@@ -21,9 +21,9 @@ import testGovernance from 'eslint-plugin-test-governance';
 export default [
   {
     files: ['playwright.config.{js,mjs,cjs}'],
-    ...testGovernance.configs.playwright,
+    plugins: { 'test-governance': testGovernance },
+    settings: { 'test-governance': { framework: 'playwright' } },
     rules: {
-      ...testGovernance.configs.playwright.rules,
       'test-governance/require-ticket-for-snapshot-suppression': 'error',
     },
   },

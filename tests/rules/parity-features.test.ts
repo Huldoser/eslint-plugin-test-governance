@@ -69,7 +69,7 @@ runRule('Playwright runtime annotations.push', requireTicket, {
   invalid: [
     {
       code: "test.skip('fills an order', async () => {\n  test.info().annotations.push({ type: 'issue', description: 'TBD' });\n});",
-      errors: [missing(), { messageId: 'invalidAnnotation' }],
+      errors: [missing(), { messageId: 'placeholderTicket', data: { ticket: 'TBD' } }],
     },
     ...withOptions({ reportUnreadableTags: true }, [
       {

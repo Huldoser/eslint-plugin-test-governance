@@ -43,7 +43,7 @@ const ticketSpecSchema: Schema = {
     },
     minLength: { type: 'integer', minimum: 1 },
     maxLength: { type: 'integer', minimum: 1 },
-    pattern: { type: 'string' },
+    pattern: { type: 'string', pattern: '^.+$', patternHint: 'a non-empty regular expression' },
     flags: { type: 'string' },
   },
   required: ['preset'],
@@ -75,10 +75,23 @@ export const optionsSchema: Schema = {
   type: 'object',
   properties: {
     framework: { type: 'string', enum: [...FRAMEWORK_NAMES], requiredHint: FRAMEWORK_HINT },
-    testFunctions: { type: 'array', items: { type: 'string' } },
-    fixtureImports: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' }, minItems: 1 } },
+    testFunctions: {
+      type: 'array',
+      items: { type: 'string', pattern: '\\S', patternHint: 'a non-empty function name' },
+    },
+    fixtureImports: {
+      type: 'object',
+      additionalProperties: {
+        type: 'array',
+        items: { type: 'string', pattern: '\\S', patternHint: 'a non-empty export name' },
+        minItems: 1,
+      },
+    },
     ticket: ticketSchema,
-    placeholders: { type: 'array', items: { type: 'string' } },
+    placeholders: {
+      type: 'array',
+      items: { type: 'string', pattern: '\\S', patternHint: 'a non-empty placeholder pattern' },
+    },
     states: {
       type: 'object',
       properties: Object.fromEntries(BUILTIN_STATE_NAMES.map((name) => [name, stateOverrideSchema])),
@@ -106,7 +119,10 @@ export const optionsSchema: Schema = {
     maxRetries: { type: 'integer', minimum: 0 },
     checkConfigRetries: { type: 'boolean' },
     reportUnreadableRetries: { type: 'boolean' },
-    allowedSpecExclusions: { type: 'array', items: { type: 'string' } },
+    allowedSpecExclusions: {
+      type: 'array',
+      items: { type: 'string', pattern: '\\S', patternHint: 'a non-empty exclusion string' },
+    },
     comments: {
       anyOf: [
         { type: 'boolean', enum: [false] },
@@ -132,7 +148,10 @@ export const optionsSchema: Schema = {
         { type: 'boolean', enum: [false] },
         {
           type: 'object',
-          properties: { type: { type: 'string' }, only: { type: 'boolean' } },
+          properties: {
+            type: { type: 'string', pattern: '\\S', patternHint: 'a non-empty annotation type' },
+            only: { type: 'boolean' },
+          },
           additionalProperties: false,
         },
       ],

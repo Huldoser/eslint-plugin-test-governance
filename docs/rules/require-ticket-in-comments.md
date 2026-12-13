@@ -111,7 +111,9 @@ continues to be validated by `require-ticket`; keep that rule enabled to check s
 
 This option does not make the checker immune to ESLint suppression: a blanket disable or a disable
 of this rule can suppress its diagnostic. Use existing ESLint policy to restrict those directives.
-`comments: false`, an empty `comments.keywords` list, or disabling this rule turns these checks off.
+`comments: false` or disabling this rule turns these checks off. When `comments.keywords` is `[]`,
+ordinary work comments are left alone while `ticketedDisables` directives still accept `-- TODO: <ticket>`
+or an applicable state marker.
 Files without a recognized test import or call remain outside this rule's scope.
 
 ### Shared settings
@@ -125,5 +127,5 @@ This rule has no options of its own. It reads the shared options described in th
   off, and so does turning the rule off in your config. Its `ticketedDisables` field lists the exact
   lint rule IDs whose suppressions need a ticketed description, `[]` by default.
 - `ticket`, `placeholders` and `allowNotes` work as they do for markers.
-- `framework` and `testFunctions`: which functions count as the framework's `test`, and so which
+- `framework`, `testFunctions` and `fixtureImports`: which functions count as the framework's `test`, and so which
   files are test files.

@@ -31,16 +31,15 @@ runRule('require-ticket (annotation validation)', rule, {
       ],
     },
     {
-      name: 'reports every invalid annotation ticket despite a valid comment marker',
-      code: "// SKIP: EXAMPLE-123\ntest.skip('fills an order', { annotation: [{ type: 'issue', description: 'EXAMPLE-0' }, { type: 'issue', description: 'EXAMPLE-00' }] }, () => {});",
+      name: 'reports every placeholder and invalid annotation ticket despite a valid comment marker',
+      code: "// SKIP: EXAMPLE-123\ntest.skip('fills an order', { annotation: [{ type: 'issue', description: 'EXAMPLE-0' }, { type: 'issue', description: 'not-a-ticket' }] }, () => {});",
       errors: [
         {
-          message:
-            "'EXAMPLE-0' is not a valid ticket for the 'skip' state. Expected a ticket key like PROJ-123, an issue like #4821 or owner/repo#4821, or a URL.",
+          message: "'EXAMPLE-0' is a placeholder, not a real ticket. Link the ticket that tracks this test.",
         },
         {
           message:
-            "'EXAMPLE-00' is not a valid ticket for the 'skip' state. Expected a ticket key like PROJ-123, an issue like #4821 or owner/repo#4821, or a URL.",
+            "'not-a-ticket' is not a valid annotation ticket for the 'skip' state. Expected a ticket key like PROJ-123, an issue like #4821 or owner/repo#4821, or a URL.",
         },
       ],
     },

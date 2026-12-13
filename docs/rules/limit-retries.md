@@ -204,6 +204,6 @@ Set these in [`configure()`](../configuration.md#options), not in the rule's opt
 - `reportUnreadableRetries`: report explicit retry counts that cannot be verified, default `false`.
 - `maxRetries`: the largest permitted retry count, default `2`.
 - `checkConfigRetries`: include supported runner config exports, default `false`.
-- `framework` and `testFunctions`: which native calls belong to your test runner.
+- `framework`, `testFunctions` and `fixtureImports`: which native calls belong to your test runner.
 
 See [retry ticketing](require-ticket.md) for the separate policy that requires a tracking issue.

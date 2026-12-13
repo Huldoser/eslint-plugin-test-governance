@@ -2,6 +2,7 @@ import {
   appliesTo,
   describeSubject,
   directiveOf,
+  isProse,
   isStateMarker,
   missingStates,
   strayMarkers,
@@ -30,12 +31,14 @@ export default createRule({
   },
   create(context, analysis, options) {
     const { sourceCode } = context;
+    const annotationOnly = options.annotations?.only === true && options.framework.annotations !== undefined;
     const reportedWrong = new Set<number>();
     const reportedShared = new Set<string>();
     for (const subject of analysis.subjects) {
+      if (annotationOnly && (subject.kind === 'test' || subject.kind === 'describe')) continue;
       const missing = missingStates(subject, options);
       if (missing.length === 0) continue;
-      const stray = strayMarkers(subject, options);
+      const stray = strayMarkers(subject, options).filter((marker) => !isProse(marker));
       const subjectName = describeSubject(subject);
 
       for (const marker of stray) {
@@ -69,7 +72,11 @@ export default createRule({
       // A marker added after an `eslint-disable-next-line` would take the line it disables, so it goes above.
       // One on the test's own line, in an `eslint-disable-line`, has no line of its own to go next to.
       const directive = directiveOf(present.comment);
-      const indent = indentOf(sourceCode, present.comment);
+      const lineComments = sourceCode
+        .getAllComments()
+        .filter((comment) => comment.loc.end.line === present.comment.loc.start.line);
+      const disableNextLine = lineComments.find((comment) => directiveOf(comment)?.kind === 'eslint-disable-next-line');
+      const indent = indentOf(sourceCode, disableNextLine ?? present.comment);
       for (const state of missing) {
         const key = `${present.keywordStart}:${state.name}`;
         if (reportedShared.has(key)) continue;
@@ -97,8 +104,8 @@ export default createRule({
                     data: { expected: state.marker, tickets },
                     fix: (fixer) => {
                       const lineBreak = lineBreakAfter(sourceCode, present.comment);
-                      return directive
-                        ? fixer.insertTextBeforeRange(present.comment.range, `${added}${lineBreak}${indent}`)
+                      return disableNextLine
+                        ? fixer.insertTextBeforeRange(disableNextLine.range, `${added}${lineBreak}${indent}`)
                         : fixer.insertTextAfterRange(present.comment.range, `${lineBreak}${indent}${added}`);
                     },
                   },

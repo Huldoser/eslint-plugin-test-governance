@@ -458,6 +458,58 @@ describe('compileOptions', () => {
   it('reports settings that are not an object', () => {
     assert.throws(() => compileOptions(null as never), /invalid options/);
     assert.throws(() => compileOptions('jira' as never), /invalid options/);
+    assert.throws(() => compileOptions([] as never), /options must be an object/);
+    assert.throws(() => resolveOptions({ 'test-governance': null }), /options must be an object \(got null\)/);
+    assert.throws(() => resolveOptions({ 'test-governance': 'playwright' }), /options must be an object/);
+    assert.throws(() => resolveOptions({}), /framework is required/);
+  });
+
+  it('rejects non-plain objects, empty keys/strings, case-colliding tags, and avoids bogus nested errors', () => {
+    assert.throws(() => compile({ fixtureImports: new Map() as never }), /fixtureImports must be an object/);
+    assert.throws(
+      () => compile({ states: [{ ticket: { preset: 'any', host: 'x' } }] as never }),
+      (error: Error) => {
+        assert.match(error.message, /states must be an object/);
+        assert.doesNotMatch(error.message, /states\.0\.ticket/);
+        return true;
+      },
+    );
+    assert.throws(
+      () => compile({ states: { new: { ticket: { preset: 'any', host: 'x' } } } as never }),
+      (error: Error) => {
+        assert.match(error.message, /states\.new was removed/);
+        assert.doesNotMatch(error.message, /states\.new\.ticket\.host/);
+        return true;
+      },
+    );
+    assert.throws(
+      () => compile({ customStates: [{ ticket: { preset: 'any', host: 'x' } }] as never }),
+      (error: Error) => {
+        assert.match(error.message, /customStates must be an object/);
+        assert.doesNotMatch(error.message, /customStates\.0\.ticket/);
+        return true;
+      },
+    );
+    assert.throws(
+      () => compile({ customStates: { '': { when: '@a', marker: 'A' } } }),
+      /customStates keys must be non-empty/,
+    );
+    assert.throws(() => compile({ fixtureImports: { '  ': ['test'] } }), /fixtureImports keys must be non-empty/);
+    assert.throws(() => compile({ ticket: { preset: 'pattern', pattern: '' } }), /non-empty regular expression/);
+    assert.throws(() => compile({ annotations: { type: ' ' } }), /non-empty annotation type/);
+    assert.throws(
+      () =>
+        compile({
+          customStates: {
+            a: { when: '@flaky', marker: 'FLAKY' },
+            b: { when: '@Flaky', marker: 'UNSTABLE' },
+          },
+        }),
+      /two states use the tag "@Flaky"/,
+    );
+    // `undefined` entries in `fixtureImports` are skipped cleanly.
+    const resolved = compile({ fixtureImports: { './fixtures': ['test'], './ignored': undefined as never } });
+    assert.deepEqual([...resolved.fixtureImports.entries()], [['./fixtures', ['test']]]);
   });
 });
 

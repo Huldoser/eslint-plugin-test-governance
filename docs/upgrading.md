@@ -3,6 +3,25 @@
 Run ESLint on your tests before and after updating. An upgrade may recognize syntax that an older
 version missed, producing new reports. Check the [changelog](../CHANGELOG.md) for fixes and additions.
 
+## Upgrading from 0.17 to 0.24
+
+No option migration is required from 0.17. Existing configurations keep their behavior, while new
+opt-in policies and broader runner coverage are available:
+
+- Opt-in rules added in 0.18–0.23: [snapshot suppression](rules/require-ticket-for-snapshot-suppression.md),
+  [serial groups](rules/require-ticket-for-serial-groups.md) and
+  [named spec exclusions](rules/require-ticket-for-spec-exclusion.md) (with `allowedSpecExclusions`), plus
+  `reportUnreadableRetries` for [limit-retries](rules/limit-retries.md).
+- Opt-in `fixtureImports` (0.22–0.24) recognizes named and `'default'` fixture imports (ESM and CommonJS)
+  from configured modules.
+- Expanded syntax detection may produce new reports on existing suites, including Playwright 1.65+
+  single-string `test.skip('reason')` / `test.fixme('reason')` / `test.fail('reason')` and runtime
+  `annotations.push(...)`, Vitest 4.1+ `aroundEach` / `describe` callback parameters /
+  `import.meta.vitest` / `@module-tag`, Jest `@group`, WebdriverIO per-test `it(title, fn, n)` retries,
+  and lowercase `skip:` markers on commented-out tests.
+
+See the [changelog](../CHANGELOG.md#0240---2026-12-10) for details on each release.
+
 ## Upgrading from 0.16 to 0.17
 
 Existing framework presets keep their names. For files run by Bun, select
@@ -25,8 +44,6 @@ reports. Run your usual lint command before and after the update and inspect any
 See the [0.15 changes](../CHANGELOG.md#0150---2026-11-15) and
 [0.16 changes](../CHANGELOG.md#0160---2026-11-16), then [choose a policy](configuration.md#choose-a-policy)
 if you want to enable the new checks. When upgrading from 0.13 or earlier, apply the migration below too.
-
-<a id="next-release-custom-tag-states"></a>
 
 ## Upgrading to 0.14: custom tag states
 

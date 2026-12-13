@@ -296,7 +296,7 @@ runRule('require-ticket (alias, flow and annotation boundaries)', requireTicket,
       name: 'Annotation-only mode still validates every supplied issue ticket',
       code: "test.skip('fills', { annotation: [{ type: 'issue', description: 'PROJ-1' }, { type: 'issue', description: 'TBD' }] }, () => {});",
       settings: settings({ framework: 'playwright', annotations: { only: true } }),
-      errors: [{ messageId: 'invalidAnnotation' }],
+      errors: [{ messageId: 'placeholderTicket', data: { ticket: 'TBD' } }],
     },
     {
       name: 'Moving a ticket escapes line breaks in annotation type strings',

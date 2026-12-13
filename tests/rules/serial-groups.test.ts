@@ -14,6 +14,7 @@ runRule('Playwright serial groups', rule, {
     "const runner = makeRunner(); runner.describe.serial('orders', () => {});",
     "function setup() { const test = makeRunner(); test.describe.configure({ mode: 'serial' }); }",
     "// SERIAL: EXAMPLE-12, EXAMPLE-34\ntest.describe.serial('orders', () => {});",
+    "// Serial: shared account state\n// SERIAL: EXAMPLE-12\ntest.describe.serial('orders', () => {});",
     "/*\n * SERIAL: EXAMPLE-12\n */\ntest.describe.configure({ mode: 'serial' });",
     ...withOptions({ allowNotes: true, allowBlankLine: true, ticket: { preset: 'github' } }, [
       "// SERIAL: #123 shared fixture\n\ntest.describe.serial('orders', () => {});",
@@ -96,7 +97,20 @@ runRule('Playwright serial groups', rule, {
     },
     {
       code: '// SERIAL: EXAMPLE-12 shared fixture\ntest.describe.serial(() => {});',
-      errors: [{ messageId: 'extraText', data: { marker: 'SERIAL' }, line: 1 }],
+      errors: [
+        {
+          messageId: 'extraText',
+          data: { marker: 'SERIAL' },
+          line: 1,
+          suggestions: [
+            {
+              messageId: 'removeExtraText',
+              data: { text: 'shared fixture' },
+              output: '// SERIAL: EXAMPLE-12\ntest.describe.serial(() => {});',
+            },
+          ],
+        },
+      ],
     },
   ],
 });

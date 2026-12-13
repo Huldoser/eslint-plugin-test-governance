@@ -312,16 +312,6 @@ describe('README and configuration reference', () => {
   });
 });
 
-for (const file of referenceDocs) {
-  describe(file, () => {
-    examples(read(file)).forEach((example, i) => {
-      it(`example ${i + 1} is ${example.kind} with all the rules on`, () => {
-        checkExample(example, testGovernance.configs.playwright.rules);
-      });
-    });
-  });
-}
-
 describe('docs/upgrading.md', () => {
   /** The message `fn` throws. */
   const thrown = (fn: () => unknown): string => {

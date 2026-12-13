@@ -45,12 +45,12 @@ export const NUMERIC_MAX_LENGTH = 20;
 // linear in the token length. URLs are parsed with `new URL` rather than a regex.
 const KEY_RE = /^([A-Z][A-Z0-9_]+)-\d+$/;
 const ISSUE_NUMBER_RE = /^#\d+$/;
-const GITHUB_REF_RE = /^[A-Za-z0-9][A-Za-z0-9-]*\/[\w.-]+#\d+$/;
-const GITLAB_REF_RE = /^[\w.-]+(?:\/[\w.-]+)+#\d+$/;
+const GITHUB_REF_RE = /^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\/(?!\.{1,2}#)[\w.-]+#\d+$/;
+const GITLAB_REF_RE = /^(?=[\w.-]*[A-Za-z0-9])[\w.-]+(?:\/(?=[\w.-]*[A-Za-z0-9])[\w.-]+)+#\d+$/;
 const AZURE_REF_RE = /^AB#\d+$/;
 const DIGITS_RE = /^\d+$/;
-// Jira Server and Data Center can run under a path, as in https://issues.example.com/jira/browse/TRADE-1.
-const JIRA_PATH_RE = /\/browse\/([A-Z][A-Z0-9_]+-\d+)\/?$/;
+// Jira Server/Data Center (`/browse/TRADE-1`, optionally under a base path) and Jira Cloud (`/projects/TRADE/issues/TRADE-1`).
+const JIRA_PATH_RE = /(?:\/browse|\/projects\/[^/]+\/issues)\/([A-Z][A-Z0-9_]+-\d+)\/?$/;
 // Gitea, Forgejo and Codeberg write a pull request as `/pulls/N`, GitHub as `/pull/N`.
 const GITHUB_PATH_RE = /^\/[^/]+\/[^/]+\/(?:issues|pulls?)\/(\d+)\/?$/;
 const GITLAB_PATH_RE = /^\/[^/]+(?:\/[^/]+)+\/-\/(?:issues|merge_requests|work_items)\/(\d+)\/?$/;
@@ -58,7 +58,7 @@ const LINEAR_PATH_RE = /^\/[^/]+\/issue\/([A-Z][A-Z0-9_]+-\d+)(?:\/[^/]+)?\/?$/;
 const AZURE_PATH_RE = /\/_workitems\/edit\/(\d+)\/?$/;
 const TRELLO_PATH_RE = /^\/c\/([A-Za-z0-9]{8})(?:\/[^/]+)?\/?$/;
 // A Notion page ID is 32 hex digits, plain or dashed as a UUID, at the end of the page's last path segment.
-const NOTION_ID = '[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const NOTION_ID = '[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const NOTION_PAGE_RE = new RegExp(`(?:^|-)(${NOTION_ID})$`);
 const NOTION_ID_RE = new RegExp(`^(?:${NOTION_ID})$`);
 const ASANA_PATH_RE =
@@ -72,7 +72,7 @@ const CLICKUP_VIEW_PATH_RE = /^\/\d+\/v\//;
 // `#123`, a note of it (`#123-4`, `#123#note-4`), and `##123`, which Redmine shows with its subject.
 const REDMINE_REF_RE = /^##?(\d+)(?:-\d+|#note-\d+)?$/;
 const REDMINE_PATH_RE = /\/issues\/(\d+)(?:\.(?:json|xml|pdf|atom))?\/?$/;
-const MONDAY_PATH_RE = /^\/boards\/\d+\/pulses\/(\d+)(?:\/.*)?$/;
+const MONDAY_PATH_RE = /^\/boards\/\d+(?:\/views\/\d+)?\/pulses\/(\d+)(?:\/.*)?$/;
 // YouTrack project IDs may start with a digit (4DM-12) but can't be digits only.
 const YOUTRACK_KEY_RE = /^([A-Z0-9_]+)-\d+$/;
 // `/issue/KT-1` and the newer `/projects/KT/issues/KT-1`, with an optional title after the key.
@@ -80,10 +80,11 @@ const YOUTRACK_PATH_RE = /\/(?:issue|projects\/[^/]+\/issues)\/([A-Z0-9_]+-\d+)(
 const BASECAMP_PATH_RE = /^\/\d+\/buckets\/\d+\/(?:todos|card_tables\/cards)\/(\d+)\/?$/;
 const SHORTCUT_REF_RE = /^(?:sc-(\d+)|\[sc-(\d+)\])$/i;
 const SHORTCUT_PATH_RE = /^\/[^/]+\/story\/(\d+)(?:\/[^/]+)?\/?$/;
-// OpenProject work packages: the canonical `/projects/<identifier>/work_packages/<id or AGILE-1>` with any
-// tab path after it, and the `/wp/<id>` short form its changelog links use. Both may follow a base path.
-const OPENPROJECT_PATH_RE = /\/projects\/[^/]+\/work_packages\/(?:[A-Z][A-Z0-9_]+-)?(\d+)(?:\/.*)?\/?$/;
-const OPENPROJECT_SHORT_RE = /\/(?:work_packages|wp)\/(?:[A-Z][A-Z0-9_]+-)?(\d+)(?:\/.*)?\/?$/;
+// OpenProject work packages: canonical `/projects/<identifier>/work_packages/(details/)?<id or AGILE-1>`
+// (or `/work_packages/(details/)?<id>`), and the `/wp/<id>` short form. Both may follow a base path.
+const OPENPROJECT_PATH_RE =
+  /(?:^|\/)(?:projects\/[^/]+\/)?work_packages\/(?:details\/)?(?:[A-Z][A-Z0-9_]+-)?(\d+)(?:\/.*)?$/;
+const OPENPROJECT_WP_RE = /\/wp\/(?:[A-Z][A-Z0-9_]+-)?(\d+)(?:\/.*)?$/;
 // Bugzilla runs under any path, as `/bugzilla/show_bug.cgi`; the bug is in the `id` query value.
 const BUGZILLA_CGI_RE = /\/show_bug\.cgi\/?$/;
 // Phabricator tasks: the `T4821` monogram, and the `/T4821` path its instances use.
@@ -96,7 +97,7 @@ const PHABRICATOR_PATH_RE = /^\/T(\d+)\/?$/;
 const RALLY_REF_RE = /^(?:US|DE|TA|TC)([1-9]\d*|0+)$/;
 // Plane work items: `/<workspace>/<project>/issues/<WEB-142 or uuid>`, unanchored for a self-hosted path.
 const PLANE_PATH_RE =
-  /\/[^/]+\/[^/]+\/issues\/([A-Z][A-Z0-9_]+-\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/;
+  /\/[^/]+\/[^/]+\/issues\/([A-Z][A-Z0-9_]+-\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/?$/;
 // No tracker issues number 0. A preset hands back the ID it finds, and an ID of zeros (0, 000, or a
 // Notion page ID of zeros) makes the ticket a placeholder. A ticket no preset reads is a placeholder
 // when it ends in a zero ID, as PROJ-0, #0, AB#0 or .../issues/0 do.
@@ -104,6 +105,7 @@ const ZERO_RE = /^(?:0+|0{8}-0{4}-0{4}-0{4}-0{12})$/;
 const ZERO_ID_RE = /(?:^|[-#/])0+[/\]]?$/;
 // The number at the end of a link to an unknown tracker, as in `/issues/123`.
 const LINK_NUMBER_RE = /\/(\d+)\/?$/;
+const VALID_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
 /** The ID a preset finds in a ticket, or undefined when the ticket isn't one of its forms. */
 type Finder = (ticket: string) => string | undefined;
@@ -117,9 +119,10 @@ interface CompiledPreset {
 }
 
 function parseUrl(ticket: string): URL | undefined {
-  if (!/^https?:\/\//i.test(ticket)) return undefined;
+  if (!/^https?:\/\/[^/\\]/i.test(ticket) || ticket.includes('\\')) return undefined;
   try {
-    return new URL(ticket);
+    const url = new URL(ticket);
+    return url.username === '' && url.password === '' ? url : undefined;
   } catch {
     return undefined;
   }
@@ -135,7 +138,7 @@ function hostMatches(url: URL, host: string): boolean {
   const hostname = hostnameOf(url);
   const lower = host.toLowerCase().replace(/\.$/, '');
   return lower.startsWith('*.')
-    ? !hostname.startsWith('.') && !hostname.includes('..') && hostname.endsWith(lower.slice(1))
+    ? VALID_HOSTNAME_RE.test(hostname) && hostname.endsWith(lower.slice(1))
     : hostname === lower;
 }
 
@@ -178,13 +181,18 @@ function keyId(key: string | null | undefined, ok: (key: string) => boolean): st
  * stands for the ID.
  */
 function linkId(url: URL): string {
-  const route = /^#!?\//.test(url.hash) ? url.hash.replace(/^#!?/, '') : '';
-  const query = [...url.searchParams].map(([key, value]) => [key, trimSlash(value)]);
+  const rawRoute = /^#!?\//.test(url.hash) ? url.hash.replace(/^#!?/, '') : '';
+  const queryIndex = rawRoute.indexOf('?');
+  const route = queryIndex === -1 ? rawRoute : rawRoute.slice(0, queryIndex);
+  const routeQuery = queryIndex === -1 ? [] : [...new URLSearchParams(rawRoute.slice(queryIndex + 1))];
+  const query = [...url.searchParams, ...routeQuery].map(([key, value]) => [key, trimSlash(value)]);
   const parts = [...url.pathname.split('/'), ...route.split('/'), ...query.map(([, value]) => value)];
-  const keys = parts.filter((part) => isYouTrackKey(part, undefined));
+  // Require at least two prefix characters so query flags like `priority=P-0` are not read as zero ticket IDs.
+  const keys = parts.filter((part) => part.indexOf('-') >= 2 && isYouTrackKey(part, undefined));
+  const uuids = parts.flatMap((part) => NOTION_PAGE_RE.exec(part)?.[1] ?? []);
   const ends = [url.pathname, route].flatMap((path) => LINK_NUMBER_RE.exec(path)?.[1] ?? []);
   const ids = query.flatMap(([key, value]) => (key.toLowerCase() === 'id' && DIGITS_RE.test(value) ? [value] : []));
-  const numbers = [...keys, ...ends, ...ids].map(numberOf);
+  const numbers = [...keys.map(numberOf), ...uuids, ...ends, ...ids];
   return numbers.find((id) => ZERO_RE.test(id)) ?? numbers.at(0) ?? url.href;
 }
 
@@ -209,6 +217,12 @@ export function ticketPattern(pattern: string, flags: string | undefined): RegEx
   return new RegExp(`(?<![\\s\\S])(?:${pattern})(?![\\s\\S])`, kept);
 }
 
+/** Whether `url` points only at a site's root home page, with no path, query or non-empty hash route. */
+function isRootPage(url: URL): boolean {
+  const route = /^#!?\//.test(url.hash) ? url.hash.replace(/^#!?/, '') : '';
+  return /^\/+$/.test(url.pathname) && url.search === '' && (route === '' || /^\/+$/.test(route));
+}
+
 function compilePreset(spec: TicketSpec): CompiledPreset {
   switch (spec.preset) {
     case 'any':
@@ -216,7 +230,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
         find: (t) => {
           if (KEY_RE.test(t) || ISSUE_NUMBER_RE.test(t) || GITLAB_REF_RE.test(t)) return numberOf(t);
           const url = parseUrl(t);
-          return url && linkId(url);
+          return url && !isRootPage(url) ? linkId(url) : undefined;
         },
         expected: 'a ticket key like PROJ-123, an issue like #4821 or owner/repo#4821, or a URL',
         example: 'PROJ-123',
@@ -312,7 +326,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const url = parseUrl(t);
           if (!url || !hostInList(url, hosts)) return undefined;
           const peek = url.searchParams.get('p');
-          if (peek !== null) return NOTION_ID_RE.test(peek) ? peek : undefined;
+          if (peek !== null) return !/^\/+$/.test(url.pathname) && NOTION_ID_RE.test(peek) ? peek : undefined;
           if (url.searchParams.has('v')) return undefined;
           const segment = /^\/(?:[^/]+\/)?([^/]+)\/?$/.exec(url.pathname)?.[1];
           if (segment === undefined) return undefined;
@@ -409,7 +423,9 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
       return {
         find: (t) => {
           const url = parseUrl(t);
-          return url && hostMatches(url, '3.basecamp.com') ? BASECAMP_PATH_RE.exec(url.pathname)?.[1] : undefined;
+          return url && hostInList(url, ['3.basecamp.com', '4.basecamp.com'])
+            ? BASECAMP_PATH_RE.exec(url.pathname)?.[1]
+            : undefined;
         },
         expected: 'a Basecamp to-do or card link like https://3.basecamp.com/4821/buckets/4822/todos/4823',
         example: 'https://3.basecamp.com/4821/buckets/4822/todos/4823',
@@ -435,7 +451,9 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           if (ISSUE_NUMBER_RE.test(t) || KEY_RE.test(t)) return numberOf(t);
           const url = parseUrl(t);
           if (!url || host === undefined || !hostMatches(url, host)) return undefined;
-          return OPENPROJECT_PATH_RE.exec(url.pathname)?.[1] ?? OPENPROJECT_SHORT_RE.exec(url.pathname)?.[1];
+          return url.pathname.includes('/work_packages/')
+            ? OPENPROJECT_PATH_RE.exec(url.pathname)?.[1]
+            : OPENPROJECT_WP_RE.exec(url.pathname)?.[1];
         },
         expected:
           host === undefined
@@ -452,7 +470,8 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const url = parseUrl(t);
           if (!url || host === undefined || !hostMatches(url, host)) return undefined;
           if (!BUGZILLA_CGI_RE.test(url.pathname)) return undefined;
-          const id = url.searchParams.get('id');
+          const rawId = url.searchParams.get('id');
+          const id = rawId === null ? null : trimSlash(rawId);
           return id !== null && DIGITS_RE.test(id) ? id : undefined;
         },
         expected:
@@ -538,7 +557,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const url = parseUrl(t);
           if (!url || !hostInList(url, hosts)) return undefined;
           // The site's home page is no ticket; a query or a `#/route` after it can be.
-          return /^\/+$/.test(url.pathname) && url.search === '' && url.hash === '' ? undefined : linkId(url);
+          return isRootPage(url) ? undefined : linkId(url);
         },
         expected: `a link to ${orList(hosts)}`,
         generic: true,
@@ -573,7 +592,7 @@ function compilePreset(spec: TicketSpec): CompiledPreset {
           const url = parseUrl(t);
           return url ? linkId(url) : ZERO_ID_RE.test(t) ? '0' : t;
         },
-        expected: `a ticket matching /${spec.pattern}/`,
+        expected: `a ticket matching /${spec.pattern}/${spec.flags ?? ''}`,
         example: 'TICKET',
         generic: true,
       };

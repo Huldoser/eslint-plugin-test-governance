@@ -1,3 +1,4 @@
+import type { Marker } from '../utils/analyze.ts';
 import { createRule } from '../utils/create-rule.ts';
 import { keywordRange } from '../utils/fix.ts';
 
@@ -30,7 +31,8 @@ export default createRule({
     if (!analysis.isTestFile || skip === undefined) return;
     const { sourceCode } = context;
     for (const { range, markers } of analysis.commentedOutTests) {
-      const own = markers.filter((m): boolean => m.state === skip || m.caseOf === skip);
+      const uppercase: Marker[] = markers.filter((m) => m.state === skip);
+      const own: Marker[] = uppercase.length > 0 ? uppercase : markers.filter((m) => m.caseOf === skip);
       const data = { marker: skip.marker, example: skip.ticket.example };
       if (own.length === 0) {
         const loc = { start: sourceCode.getLocFromIndex(range[0]), end: sourceCode.getLocFromIndex(range[1]) };

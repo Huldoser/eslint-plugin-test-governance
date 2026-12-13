@@ -97,5 +97,5 @@ This rule has no options of its own. It reads the shared options described in th
 - `states`: the `skip` state's marker and ticket format, such as `{ skip: { marker: 'PARKED' } }`.
   `{ skip: false }` turns the check off, and so does turning the rule off in your config.
 - `ticket`, `placeholders` and `allowNotes` work as they do for markers.
-- `framework` and `testFunctions`: which calls count as tests and describes, and so which comment lines
+- `framework`, `testFunctions` and `fixtureImports`: which calls count as tests and describes, and so which comment lines
   are commented-out tests and which files are test files.

@@ -29,7 +29,13 @@ jobs:
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'no changelog') }}
         run: |
           changed=$(git diff --name-only "origin/${GITHUB_BASE_REF:-main}...HEAD")
-          if grep -q '^src/' <<< "$changed" && ! grep -qx 'CHANGELOG.md' <<< "$changed"; then
-            echo "::error title=No changelog entry::This pull request changes src/ but not CHANGELOG.md. Add an entry under [Unreleased], or the \"no changelog\" label if users won't notice the change."
-            exit 1
+          if grep -q '^src/' <<< "$changed"; then
+            if ! grep -qx 'CHANGELOG.md' <<< "$changed"; then
+              echo "::error title=No changelog entry::This pull request changes src/ but not CHANGELOG.md. Add an entry under [Unreleased], or the \"no changelog\" label if users won't notice the change."
+              exit 1
+            fi
+            if [[ "${GITHUB_HEAD_REF:-}" != release/* ]] && ! node scripts/changelog-section.mjs Unreleased > /dev/null 2>&1; then
+              echo "::error title=Empty [Unreleased] section::CHANGELOG.md was edited, but ## [Unreleased] is still empty. Add an entry under ## [Unreleased]."
+              exit 1
+            fi
           fi

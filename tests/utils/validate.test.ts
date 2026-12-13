@@ -217,5 +217,21 @@ describe('validate', () => {
     assert.deepEqual(validate(nullProtoBigInt, { type: 'string' }, 'framework'), [
       'framework must be a string (got [object Object])',
     ]);
+    // Non-plain built-ins (Map, Set, Date, RegExp) are not plain option objects.
+    assert.deepEqual(validate(new Map(), { type: 'object' }, 'fixtureImports'), [
+      'fixtureImports must be an object (got {})',
+    ]);
+    assert.deepEqual(validate(new Date(0), { type: 'object' }, 'states'), [
+      'states must be an object (got "1970-01-01T00:00:00.000Z")',
+    ]);
+    // A mutated RegExp whose toString/valueOf throw still formats safely.
+    const brokenRegex = /a/ as RegExp & { toString: unknown; valueOf: unknown };
+    brokenRegex.toString = null;
+    brokenRegex.valueOf = null;
+    assert.deepEqual(validate(brokenRegex, { type: 'string' }, 'ticket.pattern'), [
+      'ticket.pattern must be a string (got [object RegExp])',
+    ]);
+    // `required` without `properties` does not crash.
+    assert.deepEqual(validate({}, { type: 'object', required: ['framework'] }), ['framework is required']);
   });
 });
