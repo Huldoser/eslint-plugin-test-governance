@@ -13,8 +13,7 @@ on:
         required: true
         default: patch
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: prepare-release
@@ -22,12 +21,13 @@ concurrency:
 
 jobs:
   prepare:
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # push the release branch
     steps:
-      # The token stays out of .git/config while `npm ci` runs install scripts; the push step below hands
+      # The token stays out of .git/config while `npm ci` and the release script run; the push step below hands
       # it to git through gh.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +36,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - name: Bump the version and the changelog
         id: bump
         env:

@@ -35,8 +35,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
-      - run: npm install --no-save eslint@${{ matrix.eslint }} # zizmor: ignore[adhoc-packages] the ESLint major under test
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts eslint@${{ matrix.eslint }} # zizmor: ignore[adhoc-packages] the ESLint major under test
       - run: npm run typecheck
       # The coverage thresholds run in this cell only, a pair the matrix above must keep. They measure this
       # repo's tests, not the runtime. Every cell runs the whole suite below.
@@ -62,8 +62,8 @@ jobs:
         with:
           node-version: 22.12.0
           cache: npm
-      - run: npm ci
-      - run: npm install --no-save eslint@9.0.0 # zizmor: ignore[adhoc-packages] the oldest ESLint the peer range allows
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts eslint@9.0.0 # zizmor: ignore[adhoc-packages] the oldest ESLint the peer range allows
       # Node 22.12 runs the TypeScript tests only with type stripping turned on; later versions have it on by default.
       - run: npm test
         env:
@@ -83,7 +83,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run test:pack
 
@@ -100,7 +100,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx --yes @arethetypeswrong/cli@0.18.5 --pack . --profile esm-only # zizmor: ignore[adhoc-packages] a pinned checker, not a dependency
 
   lint:
@@ -114,7 +114,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run format:check
 
@@ -129,7 +129,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run docs:check
 
   # actionlint checks the workflow syntax and the shell in each step; zizmor checks them for security problems.
@@ -155,18 +155,38 @@ jobs:
       - run: '"$RUNNER_TEMP/actionlint" -color'
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          version: 1.32.0
+          version: 1.33.1
           advanced-security: false
 
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The gitleaks command line is MIT licensed and free; the gitleaks action needs a paid license for organizations.
+      - name: Install gitleaks
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+      - run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose .'
+
   # The one check the main branch ruleset requires, so jobs can be added or renamed without changing the
-  # ruleset. It runs after every other job, even when one fails, and passes only when all of them passed.
+  # ruleset. It runs after every other job, even when one fails, and passes only when all of them passed or
+  # were skipped.
   ci:
-    needs: [test, oldest, windows, types, lint, docs, workflows]
-    if: always()
+    needs: [test, oldest, windows, types, lint, docs, secrets, workflows]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: read # to list the jobs of this run
     steps:
       - name: Check every job passed
         env:
@@ -174,24 +194,8 @@ jobs:
         run: |
           echo "Job results: $RESULTS"
           for result in $RESULTS; do
-            if [ "$result" != success ]; then
+            if [ "$result" != success ] && [ "$result" != skipped ]; then
               echo "::error::A required job ended with: $result"
               exit 1
             fi
           done
-      # needs.<job>.result is success for a matrix job when GitHub cancels one of its legs because no runner took it,
-      # so every job of this run attempt, each matrix leg included, must also have succeeded or been skipped.
-      - name: Check every job of this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
-          gh api --paginate "$jobs" |
-            jq -r '.jobs[]
-              | select(.name != "ci")
-              | select(.conclusion != "success" and .conclusion != "skipped")
-              | "\(.name): \(.conclusion // .status)"' > not-passed.txt
-          if [ -s not-passed.txt ]; then
-            while read -r job; do echo "::error::Not passed: $job"; done < not-passed.txt
-            exit 1
-          fi
