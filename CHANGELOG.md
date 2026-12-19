@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-19
+
 ### Added
 
 - Recognize Playwright 1.66+ conditional retry rule arrays (`retries: [{ count, condition }]`) in `test.describe.configure()` for `states.retry` and `limit-retries`, and in Playwright configs when `checkConfigRetries` is enabled.
@@ -871,7 +873,8 @@ First release.
 - Support for ESLint 9 and 10 flat config, JavaScript and TypeScript test files, `.extend()`
   fixtures, describe blocks, runtime skips and tags in titles or the `tag` option.
 
-[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.22.1...v0.23.0
