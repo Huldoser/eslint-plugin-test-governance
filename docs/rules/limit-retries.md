@@ -61,7 +61,7 @@ each test that inherits it. It does not change the runner's configuration or off
 
 | Framework                   | Retry count                                                                                                                                                                                           |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Playwright                  | `test.describe.configure({ retries: 3 })`                                                                                                                                                             |
+| Playwright                  | `test.describe.configure({ retries: 3 })` or conditional retry rules `[{ count: 3, condition: /.../ }]` (Playwright 1.66+)                                                                            |
 | Jest                        | `jest.retryTimes(3)`                                                                                                                                                                                  |
 | Bun                         | `test('name', fn, { retry: 3 })` or the options-before-body form                                                                                                                                      |
 | Vitest                      | A test or describe's `{ retry: 3 }` or `{ retry: { count: 3 } }`                                                                                                                                      |
@@ -124,13 +124,29 @@ This count meets the same limit:
 export default { retries: 2 };
 ```
 
-| Framework   | Configuration paths checked                                                               |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| Playwright  | Root `retries` and each inline `projects` entry's `retries`                               |
-| Vitest      | `test.retry`, including `{ count }`, and `test.projects` inline projects' `test.retry`    |
-| Cypress     | Root, `e2e` and `component` `retries`, including separate `runMode` and `openMode` counts |
-| WebdriverIO | `specFileRetries` (whole-spec retries) and `mochaOpts.retries` (per-test retries)         |
-| Mocha       | Root `retries` in `.mocharc.{js,cjs,mjs}`                                                 |
+| Framework   | Configuration paths checked                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Playwright  | Root `retries` and each inline `projects` entry's `retries` (number or Playwright 1.66+ `[{ count, condition }]` array)          |
+| Vitest      | `test.retry`, `test.tags` entries' `retry`, and inline `test.projects` `test.retry` / `test.tags` `retry`, including `{ count }` |
+| Cypress     | Root, `e2e` and `component` `retries`, including separate `runMode` and `openMode` counts                                        |
+| WebdriverIO | `specFileRetries` (whole-spec retries) and `mochaOpts.retries` (per-test retries)                                                |
+| Mocha       | Root `retries` in `.mocharc.{js,cjs,mjs}`                                                                                        |
+
+Playwright 1.66+ conditional retry arrays check each rule's `count`:
+
+<!-- example: invalid settings={"checkConfigRetries":true} -->
+
+```js
+export default { retries: [{ count: 1 }, { count: 3, condition: /Target crashed/ }] };
+```
+
+Vitest 4.1+ tag definitions in config check each tag's `retry`:
+
+<!-- example: invalid settings={"framework":"vitest","checkConfigRetries":true} -->
+
+```js
+export default { test: { tags: [{ name: 'flaky', retry: { count: 3, delay: 500 } }] } };
+```
 
 For Cypress's [experimental retry strategies](https://docs.cypress.io/app/references/experiments),
 the ceiling applies to `retries.experimentalOptions.maxRetries` when either `runMode` or `openMode`
@@ -179,8 +195,7 @@ TypeScript assertions, non-null assertions and `satisfies` around native retry c
 
 Imported values, mutable variables, arithmetic expressions and function results are not evaluated.
 By default an unknown count is left alone; a clean lint run does not prove it meets the maximum. The rule
-does not resolve inherited settings across files, command-line flags, or options supplied by a tag
-definition. Config factories with multiple merged arguments, imported configs, arbitrary helper
+does not resolve inherited settings across files or command-line flags. Config factories with multiple merged arguments, imported configs, arbitrary helper
 calls, async config functions and functions with other statements are outside config support.
 Config code is never executed. Assertion polling is outside this rule's scope.
 

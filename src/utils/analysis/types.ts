@@ -227,6 +227,8 @@ export interface TestNames {
   rootOf: (id: TSESTree.Identifier) => Root | undefined;
   /** Names bound to a whole framework module, as in `import * as pw`, whose `test` is `pw.test`. */
   modules: Set<string>;
+  /** Names bound to a configured fixture module namespace, as `import * as fixtures` or `const fixtures = require(...)`. */
+  fixtureModules: Map<string, readonly string[]>;
   /** Names imported as `mergeTests` (Playwright). */
   mergeTests: Set<string>;
   /** Root kind used for configured `fixtureImports`. */

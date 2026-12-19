@@ -113,13 +113,13 @@ export function visitRunnerConfig(
   visit: (
     key: string,
     property: TSESTree.Property['value'] | TSESTree.Property,
-    stage: 'root' | 'options' | 'capabilities',
+    stage: 'root' | 'options' | 'capabilities' | 'tag',
   ) => void,
 ): void {
   /** Reads only config schema paths, never arbitrary nested application options or config callbacks. */
   const readConfig = (
     node: Node,
-    stage: 'root' | 'options' | 'projects' | 'capabilities',
+    stage: 'root' | 'options' | 'projects' | 'capabilities' | 'tags' | 'tag',
     seen: readonly Node[] = [],
   ): void => {
     const own = unwrap(node);
@@ -152,17 +152,24 @@ export function visitRunnerConfig(
         else if (body.body.length === 1 && body.body[0].type === 'ReturnStatement' && body.body[0].argument)
           readConfig(body.body[0].argument, stage, path);
       }
-    } else if ((stage === 'projects' || stage === 'capabilities') && value.type === 'ArrayExpression') {
-      const next = stage === 'capabilities' ? 'capabilities' : 'root';
+    } else if (
+      (stage === 'projects' || stage === 'capabilities' || stage === 'tags') &&
+      value.type === 'ArrayExpression'
+    ) {
+      const next = stage === 'capabilities' ? 'capabilities' : stage === 'tags' ? 'tag' : 'root';
       for (const element of value.elements) {
         if (element === null) continue;
         if (element.type === 'SpreadElement') readConfig(element.argument, stage, path);
         else readConfig(element, next, path);
       }
-    } else if (stage !== 'projects' && value.type === 'ObjectExpression') {
+    } else if (stage !== 'projects' && stage !== 'tags' && value.type === 'ObjectExpression') {
       for (const [key, property] of objectDetails(sourceCode, value, [], [], true)) {
-        if (stage === 'root' && framework.name === 'vitest') {
+        if (stage === 'tag') {
+          visit(key, property, stage);
+        } else if (stage === 'root' && framework.name === 'vitest') {
           if (key === 'test') readConfig(property, 'options', path);
+        } else if (framework.name === 'vitest' && stage === 'options' && key === 'tags') {
+          readConfig(property, 'tags', path);
         } else if (
           key === 'projects' &&
           (framework.name === 'playwright' || framework.name === 'vitest' || framework.name === 'jest')
@@ -272,7 +279,7 @@ export function specExclusions(
         framework === 'playwright'
           ? key === 'testIgnore'
           : framework === 'vitest'
-            ? key === 'exclude'
+            ? stage === 'options' && key === 'exclude'
             : framework === 'jest'
               ? key === 'testPathIgnorePatterns'
               : framework === 'cypress'
@@ -338,11 +345,13 @@ export function retries(
   node: Node | undefined,
   keys: ReadonlySet<string> = RETRY_COUNT_KEYS,
   seen: readonly Node[] = [],
+  allowArray = false,
 ): boolean {
   if (node === undefined) return false;
-  if (seen.includes(node)) return true;
   const own = unwrap(node);
   const value = constantValue(sourceCode, own) ?? own;
+  if (seen.includes(node) || seen.includes(value)) return true;
+  const path = [...seen, node, value];
   if (value.type === 'Literal') return value.value !== 0 && value.value !== false && value.value !== null;
   if (value.type === 'Identifier') {
     return !(['undefined', 'NaN'].includes(value.name) && declaredWhere(sourceCode, value) === 'global');
@@ -367,15 +376,26 @@ export function retries(
   if (value.type === 'ConditionalExpression') {
     const condition = booleanOf(sourceCode, value.test, [], true);
     if (condition !== undefined)
-      return retries(sourceCode, condition ? value.consequent : value.alternate, keys, [...seen, node]);
+      return retries(sourceCode, condition ? value.consequent : value.alternate, keys, path, allowArray);
     return (
-      retries(sourceCode, value.consequent, keys, [...seen, node]) ||
-      retries(sourceCode, value.alternate, keys, [...seen, node])
+      retries(sourceCode, value.consequent, keys, path, allowArray) ||
+      retries(sourceCode, value.alternate, keys, path, allowArray)
     );
+  }
+  if (allowArray && value.type === 'ArrayExpression') {
+    return value.elements.some((element) => {
+      if (element === null) return false;
+      if (element.type === 'SpreadElement') {
+        const spreadRaw = unwrap(element.argument);
+        const spread = constantValue(sourceCode, spreadRaw) ?? spreadRaw;
+        return spread.type === 'ArrayExpression' ? retries(sourceCode, spread, keys, path, true) : true;
+      }
+      return retries(sourceCode, element, VITEST_RETRY_COUNT_KEYS, path, false);
+    });
   }
   if (value.type !== 'ObjectExpression') return true;
   const unread: Node[] = [];
   const counts = objectDetails(sourceCode, value, unread).filter(([key]) => keys.has(key));
   if (unread.length > 0 && ![...keys].every((key) => counts.some(([name]) => name === key))) return true;
-  return counts.some(([, count]) => retries(sourceCode, count, keys, [...seen, node]));
+  return counts.some(([, count]) => retries(sourceCode, count, keys, path));
 }

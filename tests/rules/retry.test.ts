@@ -21,6 +21,11 @@ runRule('require-ticket (retry, Playwright)', requireTicket, {
       // Options the file can't read are left alone, as unreadable tags are.
       'test.describe.configure(options);',
       'const options = { retries: 0 };\ntest.describe.configure(options);',
+      'test.describe.configure({ retries: [] });',
+      'test.describe.configure({ retries: [, { count: 0, condition: /timeout/ }] });',
+      'const zero = [{ count: 0 }];\ntest.describe.configure({ retries: [...zero] });',
+      'test.describe.configure({ retries: false ? [{ count: 2 }] : [] });',
+      '// RETRY: TRADE-1\ntest.describe.configure({ retries: [{ count: 2, condition: /timeout/ }] });',
     ]),
   ],
   invalid: withOptions(retry, [
@@ -46,6 +51,26 @@ runRule('require-ticket (retry, Playwright)', requireTicket, {
     {
       code: "import { test } from '@playwright/test';\nconst { describe } = test;\ndescribe.configure({ retries: 2 });",
       errors: [{ ...missing('This configure call'), line: 3 }],
+    },
+    {
+      code: 'test.describe.configure({ retries: [{ count: 0 }, { count: 2, condition: /timeout/ }] });',
+      errors: [missing('This configure call')],
+    },
+    {
+      code: 'test.describe.configure({ retries: [...importedRules] });',
+      errors: [missing('This configure call')],
+    },
+    {
+      code: 'test.describe.configure({ retries: [importedRule] });',
+      errors: [missing('This configure call')],
+    },
+    {
+      code: 'const rules = [...rules];\ntest.describe.configure({ retries: rules });',
+      errors: [{ ...missing('This configure call'), line: 2 }],
+    },
+    {
+      code: 'test.describe.configure({ retries: isCI ? [{ count: 2 }] : [] });',
+      errors: [missing('This configure call')],
     },
   ]),
 });
@@ -151,6 +176,16 @@ runRule('no-orphaned-marker (retry)', noOrphanedMarker, {
           messageId: 'orphaned',
           data: { marker: 'RETRY', state: 'retry', subject: 'this test' },
           suggestions: [{ messageId: 'removeMarker', output: "test('places an order', async () => {});" }],
+        },
+      ],
+    },
+    {
+      code: '// RETRY: TRADE-1\ntest.describe.configure({ retries: [{ count: 0 }] });',
+      errors: [
+        {
+          messageId: 'detached',
+          data: { marker: 'RETRY', state: 'retry', subject: '' },
+          suggestions: [{ messageId: 'removeMarker', output: 'test.describe.configure({ retries: [{ count: 0 }] });' }],
         },
       ],
     },

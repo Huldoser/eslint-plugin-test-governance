@@ -50,8 +50,8 @@ export interface GovernanceOptions {
    */
   testFunctions?: string[];
   /**
-   * Fixture exports keyed by the exact module specifier in an ES import or CommonJS `require`.
-   * Use `'default'` to match a default import or `const test = require('...')`.
+   * Fixture exports keyed by the exact module specifier in an ES import (named, default or namespace)
+   * or CommonJS `require`. Use `'default'` to match a default import or `const test = require('...')`.
    */
   fixtureImports?: Record<string, string[]>;
   /** Accepted ticket formats. Defaults to `{ preset: 'any' }`. */

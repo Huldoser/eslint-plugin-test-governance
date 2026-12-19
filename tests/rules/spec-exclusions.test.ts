@@ -46,6 +46,7 @@ runRule('Vitest named spec exclusions', rule, {
       settings: vitest,
     },
     { code: "export default {test:{exclude:'string.test.ts'}};", settings: vitest },
+    { code: "export default {test:{tags:[{name:'flaky',exclude:['orders.test.ts']}]}};", settings: vitest },
     { code: "export default {test:{exclude:[\n// EXCLUDE: EXAMPLE-12\n'one.test.ts']}};", settings: vitest },
   ],
   invalid: [

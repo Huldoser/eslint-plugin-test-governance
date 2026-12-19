@@ -143,6 +143,7 @@ function collectTestNames(
     fixtureNames.has(id.name) && declaredWhere(sourceCode, id) !== 'top' ? undefined : roots.get(id.name);
   const runtime = new Map<string, RuntimeFunction>();
   const modules = new Set<string>();
+  const fixtureModules = new Map<string, readonly string[]>();
   let usesModule = false;
   const mergeTests = new Set<string>();
   /** Names bound to another test runner, such as `ava` in `import ava from 'ava'`. */
@@ -152,6 +153,15 @@ function collectTestNames(
     node.type === 'MemberExpression' && node.object.type === 'Identifier' && modules.has(node.object.name)
       ? memberName(node)
       : undefined;
+  /** Whether `node` selects a configured fixture export off a namespace import or CommonJS module binding. */
+  const fixtureModuleMember = (node: Node): boolean => {
+    if (node.type !== 'MemberExpression' || node.object.type !== 'Identifier') return false;
+    const exported = fixtureModules.get(node.object.name);
+    const name = memberName(node);
+    return (
+      exported !== undefined && name !== undefined && exported.includes(name) && !isReassigned(sourceCode, node.object)
+    );
+  };
   /**
    * What a member of a test function is: `it.skip` is `it` in the skip state, and node:test's
    * `test.describe` is the `describe` export, since its module is also its `test`.
@@ -174,6 +184,7 @@ function collectTestNames(
     if (target.type === 'Identifier') return isReassigned(sourceCode, target) ? undefined : rootOf(target);
     const member = moduleMember(target);
     if (member !== undefined) return framework.exports.get(member);
+    if (fixtureModuleMember(target)) return fixtureRoot;
     if (target.type === 'MemberExpression') {
       const object = resolve(target.object);
       const name = memberName(target);
@@ -209,6 +220,7 @@ function collectTestNames(
     const target = unwrap(node);
     if (target.type === 'Identifier')
       return fixtureNames.has(target.name) && declaredWhere(sourceCode, target) === 'top';
+    if (fixtureModuleMember(target)) return true;
     if (target.type === 'MemberExpression') return isFixtureExpr(target.object);
     return target.type === 'CallExpression' &&
       target.callee.type === 'MemberExpression' &&
@@ -247,13 +259,13 @@ function collectTestNames(
         const exports = fixtureImports.get(source);
         if (exports) {
           for (const spec of valueSpecifiers) {
-            const name =
-              spec.type === 'ImportSpecifier'
-                ? importedName(spec)
-                : spec.type === 'ImportDefaultSpecifier'
-                  ? 'default'
-                  : undefined;
-            if (name !== undefined && exports.includes(name)) {
+            if (spec.type === 'ImportNamespaceSpecifier') {
+              usesModule = true;
+              fixtureModules.set(spec.local.name, exports);
+              continue;
+            }
+            const name = spec.type === 'ImportSpecifier' ? importedName(spec) : 'default';
+            if (exports.includes(name)) {
               usesModule = true;
               fixtureNames.add(spec.local.name);
               roots.set(spec.local.name, fixtureRoot);
@@ -282,16 +294,20 @@ function collectTestNames(
           // `const mocha = require('mocha')`, used as `mocha.it`, or `const pw = require('@playwright/test')`,
           // which is `test` itself, as `require('node:test')` is.
           const source = requireSource(init);
+          const fixtureExports = source !== undefined ? fixtureImports.get(source) : undefined;
           const memberSource = init.type === 'MemberExpression' ? requireSource(unwrap(init.object)) : undefined;
           const memberExport = memberSource !== undefined ? memberName(init as TSESTree.MemberExpression) : undefined;
           if (source !== undefined && framework.ownsModule(source)) {
             usesModule = true;
             modules.add(name);
             if (framework.moduleIsDefault && framework.defaultExport) roots.set(name, framework.defaultExport);
-          } else if (source !== undefined && fixtureImports.get(source)?.includes('default')) {
+          } else if (fixtureExports !== undefined) {
             usesModule = true;
-            fixtureNames.add(name);
-            roots.set(name, fixtureRoot);
+            fixtureModules.set(name, fixtureExports);
+            if (fixtureExports.includes('default')) {
+              fixtureNames.add(name);
+              roots.set(name, fixtureRoot);
+            }
           } else if (
             memberSource !== undefined &&
             memberExport !== undefined &&
@@ -300,6 +316,9 @@ function collectTestNames(
             usesModule = true;
             fixtureNames.add(name);
             roots.set(name, fixtureRoot);
+          } else if (init.type === 'Identifier' && fixtureModules.has(init.name) && !isReassigned(sourceCode, init)) {
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked by has above
+            fixtureModules.set(name, fixtureModules.get(init.name)!);
           } else if (
             (framework.name === 'vitest' && isImportMetaVitest(init)) ||
             (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init))
@@ -313,6 +332,7 @@ function collectTestNames(
         const base = resolve(init);
         if (base !== undefined) {
           const fromModule = init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init);
+          const fromFixture = init.type === 'Identifier' ? fixtureModules.get(init.name) : undefined;
           for (const prop of declarator.id.properties) {
             if (prop.type !== 'Property' || prop.value.type !== 'Identifier') continue;
             const name = propertyName(prop);
@@ -320,17 +340,26 @@ function collectTestNames(
             const root = memberRoot(base, name);
             if (root) roots.set(prop.value.name, root);
             else if (fromModule && name === 'mergeTests') mergeTests.add(prop.value.name);
+            else if (fromFixture?.includes(name)) {
+              fixtureNames.add(prop.value.name);
+              roots.set(prop.value.name, fixtureRoot);
+            }
           }
           continue;
         }
         const source = requireSource(init);
         const other = (source !== undefined && isOtherRunner(framework, source)) || isOtherFramework(init);
-        const fixtureExports = source !== undefined ? fixtureImports.get(source) : undefined;
+        const fixtureExports =
+          source !== undefined
+            ? fixtureImports.get(source)
+            : init.type === 'Identifier' && !isReassigned(sourceCode, init)
+              ? fixtureModules.get(init.name)
+              : undefined;
         const ownModule =
           (source !== undefined && framework.ownsModule(source)) ||
           (framework.name === 'vitest' && isImportMetaVitest(init)) ||
           (init.type === 'Identifier' && modules.has(init.name) && !isReassigned(sourceCode, init));
-        if (!other && source === undefined && !ownModule) continue;
+        if (!other && fixtureExports === undefined && !ownModule) continue;
         if (ownModule) usesModule = true;
         for (const prop of declarator.id.properties) {
           if (prop.type !== 'Property' || prop.value.type !== 'Identifier') continue;
@@ -353,7 +382,7 @@ function collectTestNames(
       }
     }
   }
-  return { roots, rootOf, modules, mergeTests, fixtureRoot, runtime, usesModule };
+  return { roots, rootOf, modules, fixtureModules, mergeTests, fixtureRoot, runtime, usesModule };
 }
 
 const cache = new WeakMap<object, WeakMap<ResolvedOptions, Analysis>>();
@@ -388,6 +417,22 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     }
     const source = requireSource(value);
     return source !== undefined && framework.ownsModule(source);
+  };
+  /** Configured fixture module namespaces, including local constant aliases of them. */
+  const fixtureModuleOf = (node: Node, seen: readonly Node[] = []): readonly string[] | undefined => {
+    const value = unwrap(node);
+    if (seen.includes(value)) return undefined;
+    if (value.type === 'Identifier') {
+      if (isReassigned(sourceCode, value)) return undefined;
+      if (declaredWhere(sourceCode, value) === 'top') {
+        const direct = testNames.fixtureModules.get(value.name);
+        if (direct !== undefined) return direct;
+      }
+      const alias = declaredValue(sourceCode, value);
+      return alias === undefined ? undefined : fixtureModuleOf(alias, [...seen, value]);
+    }
+    const source = requireSource(value);
+    return source === undefined ? undefined : options.fixtureImports.get(source);
   };
   /** Parameters bound to Vitest's `test` by `describe('suite', (t) => ...)`. */
   const describeTestParams = new Set<TSESLint.Scope.Variable>();
@@ -472,6 +517,10 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         return { root: framework.exports.get('test')!, path, args };
       }
     }
+    const fixtureExports = fixtureModuleOf(root);
+    if (fixtureExports !== undefined && path.length > 0 && fixtureExports.includes(path[0])) {
+      return { root: testNames.fixtureRoot, path: path.slice(1), args };
+    }
     let base = testNames.rootOf(root);
     let rest = path;
     // `pw.test.skip`, or node:test's `test.describe`, whose module is also its `test` even when
@@ -523,7 +572,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     node: Node | undefined,
     keys?: ReadonlySet<string>,
     seen: readonly Node[] = [],
-    scope: 'test' | 'file' | 'cypress-config' = 'test',
+    scope: 'test' | 'file' | 'cypress-config' | 'playwright' = 'test',
   ): void => {
     if (node === undefined) return;
     const own = unwrap(node);
@@ -593,6 +642,19 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       for (const [key, count] of entries) {
         if (keys.has(key)) recordRetryCounts(count, undefined, path);
       }
+    } else if (value.type === 'ArrayExpression' && scope === 'playwright') {
+      for (const element of value.elements) {
+        if (element === null) continue;
+        if (element.type === 'SpreadElement') {
+          const spreadRaw = unwrap(element.argument);
+          const spread = constantValue(sourceCode, spreadRaw) ?? spreadRaw;
+          if (spread.type === 'ArrayExpression') recordRetryCounts(spread, keys, path, scope);
+          else if (options.reportUnreadableRetries)
+            retryCounts.push({ node: spreadRaw, count: undefined, wholeFile: false });
+        } else {
+          recordRetryCounts(element, VITEST_RETRY_COUNT_KEYS, path, 'test');
+        }
+      }
     } else if (
       !(value.type === 'Literal' && (value.value === null || typeof value.value === 'boolean')) &&
       !(value.type === 'Identifier' && value.name === 'undefined' && declaredWhere(sourceCode, value) === 'global') &&
@@ -617,7 +679,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
               ? CYPRESS_RETRY_COUNT_KEYS
               : undefined,
           [],
-          framework.name === 'cypress' ? 'cypress-config' : 'test',
+          framework.name === 'cypress' ? 'cypress-config' : framework.name === 'playwright' ? 'playwright' : 'test',
         );
       }
     });
@@ -629,12 +691,14 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     allComments,
     new Set([
       ...options.testFunctions,
+      ...testNames.fixtureModules.keys(),
       ...[...testNames.roots].flatMap(([name, root]) => (root.kind === 'hook' ? [] : [name])),
       ...[...framework.exports, ...framework.globals].flatMap(([name, root]) => (root.kind === 'hook' ? [] : [name])),
     ]),
-    new Set(
-      [...framework.testMembers, ...framework.describeMembers, 'describe', 'step'].map((m) => m.replace('()', '')),
-    ),
+    new Set([
+      ...[...framework.testMembers, ...framework.describeMembers, 'describe', 'step'].map((m) => m.replace('()', '')),
+      ...[...testNames.fixtureModules.values()].flat(),
+    ]),
     states,
   );
   const comments = allComments.filter((comment) => !commentedOut.comments.has(comment));
@@ -1580,8 +1644,8 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     name: string,
     owner?: Subject,
   ): Subject | undefined => {
-    recordRetryCounts(count);
-    if (!retries(sourceCode, count)) return undefined;
+    recordRetryCounts(count, undefined, [], framework.playwright ? 'playwright' : 'test');
+    if (!retries(sourceCode, count, undefined, [], framework.playwright)) return undefined;
     const subject = runtimeSubject(call, 'retry', owner, true);
     if (subject) subject.functionName = name;
     return subject;

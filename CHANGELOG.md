@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Recognize Playwright 1.66+ conditional retry rule arrays (`retries: [{ count, condition }]`) in `test.describe.configure()` for `states.retry` and `limit-retries`, and in Playwright configs when `checkConfigRetries` is enabled.
+- Check Vitest 4.1+ `test.tags` retry counts (including inline `test.projects`) in `limit-retries` when `checkConfigRetries` is enabled.
+- Support namespace imports (`import * as fixtures from '...'`) and CommonJS module bindings (`const fixtures = require('...')`) in `fixtureImports`.
+- Document running the plugin in Oxlint via `jsPlugins`.
+
 ## [0.24.1] - 2026-12-13
 
 ### Fixed

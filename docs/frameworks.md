@@ -44,7 +44,7 @@ and ESLint versions that run the plugin.
   `pw.test.skip(...)` both count.
 - Fixtures made with `.extend()` or `mergeTests()` in the same file, such as
   `const test = base.extend({...})`.
-- Fixtures listed in [`fixtureImports`](configuration.md#fixtureimports), including renamed, `'default'` and CommonJS `require` imports.
+- Fixtures listed in [`fixtureImports`](configuration.md#fixtureimports), including renamed, `'default'`, namespace and CommonJS `require` imports.
 - Any name in `testFunctions`, for fixtures imported from your own modules. The default `['test']`
   covers the common `import { test } from './fixtures'`.
 
@@ -54,7 +54,7 @@ and ESLint versions that run the plugin.
 | `fixme` (`// FIXME:`)                       | `test.fixme(...)`, `test.describe.fixme`, `testInfo.fixme()`                                                        |
 | `fail` (`// FAIL:`), off by default         | `test.fail(...)`, `testInfo.fail()`                                                                                 |
 | `slow` (`// SLOW:`), off by default         | `test.slow()`, `testInfo.slow()`                                                                                    |
-| `retry` (`// RETRY:`), off by default       | `test.describe.configure({ retries })`                                                                              |
+| `retry` (`// RETRY:`), off by default       | `test.describe.configure({ retries })`, including Playwright 1.66+ `[{ count, condition }]` arrays                  |
 | conditional skip, no ticket by default      | `test.skip(condition)`, `if (...) test.skip()`, `(condition ? test.skip : test)(...)`                               |
 | tags such as `@needs-review` (`// REVIEW:`) | the title, `{ tag }`                                                                                                |
 
