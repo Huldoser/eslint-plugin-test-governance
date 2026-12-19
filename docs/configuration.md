@@ -145,6 +145,40 @@ const testGovernance = require('eslint-plugin-test-governance');
 module.exports = [{ files: ['tests/**/*.js'], ...testGovernance.configs.playwright }];
 ```
 
+### Oxlint
+
+The plugin also runs in [Oxlint](https://oxc.rs/docs/guide/usage/linter) through `jsPlugins` and
+shared `settings`. Register the plugin at the top level and enable its rules on your test files in
+`overrides`:
+
+```json
+{
+  "jsPlugins": [{ "name": "test-governance", "specifier": "eslint-plugin-test-governance" }],
+  "settings": {
+    "test-governance": {
+      "framework": "playwright",
+      "ticket": { "preset": "jira", "projects": ["TRADE"] }
+    }
+  },
+  "overrides": [
+    {
+      "files": ["tests/**/*.{js,ts}"],
+      "rules": {
+        "test-governance/require-ticket": "error",
+        "test-governance/marker-matches-state": "error",
+        "test-governance/no-orphaned-marker": "error",
+        "test-governance/consistent-tag-names": "warn",
+        "test-governance/require-ticket-in-comments": "error",
+        "test-governance/require-ticket-for-commented-out-tests": "warn"
+      }
+    }
+  ]
+}
+```
+
+Oxlint reads `settings` at the top level rather than per override, so mixed-runner repositories
+need separate Oxlint configs per framework.
+
 ### Change the shared policy
 
 To change the defaults, use `configure()`. It takes the framework and your options, and returns that
@@ -237,7 +271,7 @@ and markers. The table shows Playwright's default for `testFunctions`; the
 | `allowNotes`                  | `boolean`                                                       | `false`                           | Allow free text after the tickets, e.g. `// SKIP: TRADE-123 flaky on CI`. Applies to markers and to `FIXME` / `TODO` comments.                                                                                                                          |
 | `comments`                    | `false \| { keywords?: string[], ticketedDisables?: string[] }` | `{ keywords: ['FIXME', 'TODO'] }` | Comment keywords that must start with a ticket anywhere in a test file, e.g. `// TODO: TRADE-123`. Your keywords replace the default ones. `false` allows free-form comments. `ticketedDisables` selects lint exceptions to track; it defaults to `[]`. |
 | `annotations`                 | `false \| { type?: string, only?: boolean }`                    | `{ type: 'issue' }`               | See [annotations details](#annotations).                                                                                                                                                                                                                |
-| `fixtureImports`              | `Record<string, string[]>`                                      | `{}`                              | Recognize test fixture exports (named or `'default'`) by their exact import or `require` source, including local aliases. See [fixture imports](#fixtureimports).                                                                                       |
+| `fixtureImports`              | `Record<string, string[]>`                                      | `{}`                              | Recognize test fixture exports (named, `'default'`, or via namespace imports) by their exact import or `require` source, including local aliases. See [fixture imports](#fixtureimports).                                                               |
 | `testFunctions`               | `string[]`                                                      | `['test']`                        | See [testFunctions details](#testfunctions).                                                                                                                                                                                                            |
 | `reportUnreadableTags`        | `boolean`                                                       | `false`                           | See [reportUnreadableTags details](#reportunreadabletags).                                                                                                                                                                                              |
 
@@ -298,12 +332,14 @@ testGovernance.configure({
 });
 ```
 
-With this setting, `import { checkoutTest as check } from './fixtures'` or
-`const { checkoutTest: check } = require('./fixtures')` makes `check.skip(...)` subject to the
-ticket rules. List `'default'` to match a default ES import (`import check from './fixtures'`) or a
-plain `const check = require('./fixtures')`. The same export from `./scheduler` does not match this
-entry. Matching compares module strings literally and does not follow namespace imports. Existing
-framework imports and `testFunctions` still apply.
+With this setting, `import { checkoutTest as check } from './fixtures'`,
+`import * as fixtures from './fixtures'` (`fixtures.checkoutTest`),
+`const { checkoutTest: check } = require('./fixtures')`, or
+`const fixtures = require('./fixtures')` (`fixtures.checkoutTest`) makes `check.skip(...)` subject
+to the ticket rules. List `'default'` to match a default ES import (`import check from './fixtures'`)
+or a plain `const check = require('./fixtures')`. The same export from `./scheduler` does not match
+this entry. Matching compares module strings literally. Existing framework imports and
+`testFunctions` still apply.
 
 ### reportUnreadableTags
 

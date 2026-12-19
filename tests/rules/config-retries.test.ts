@@ -71,6 +71,14 @@ runRule('config retry ceilings (Playwright)', limitRetries, {
     'module.exports = imported;',
     'module.exports = { retries: "9" };',
     'export default { projects: [unknown, null, , ...unknown] };',
+    'export default { retries: [] };',
+    'export default { retries: [{ count: 0 }, { count: 2, condition: /Target crashed/ }] };',
+    'export default { retries: [, { count: 2 }] };',
+    'const baseRules = [{ count: 1 }]; export default { retries: [...baseRules] };',
+    'export default { retries: [{ count: 2 }, ...unknownRules] };',
+    'export default { retries: false ? [{ count: 5 }] : [{ count: 1 }] };',
+    'export default { retries: [{ condition: /crash/ }] };',
+    'test.describe.configure({ retries: [{ count: 1 }, { count: 2, condition: /timeout/ }] });',
   ]),
   invalid: withOptions({ checkConfigRetries: true }, [
     { code: 'export default { retries: 3 };', errors: [excessive()] },
@@ -122,6 +130,56 @@ runRule('config retry ceilings (Playwright)', limitRetries, {
       code: "import { defineConfig } from '@playwright/experimental-ct-react'; export default defineConfig({ retries: 3 });",
       errors: [excessive()],
     },
+    {
+      code: 'export default { retries: [{ count: 1 }, { count: 3, condition: /Target crashed/ }] };',
+      errors: [excessive()],
+    },
+    {
+      code: "export default { projects: [{ name: 'chromium', retries: [{ count: 4, condition: /timeout/ }] }] };",
+      errors: [excessive(4)],
+    },
+    {
+      code: 'const rules = [{ count: 3 }]; export default { retries: [...rules] };',
+      errors: [excessive()],
+    },
+    {
+      code: 'export default { retries: [, { count: 3 }] };',
+      errors: [excessive()],
+    },
+    {
+      code: 'export default { retries: [{ count: process.env.CI ? 3 : 0 }] };',
+      errors: [excessive()],
+    },
+    {
+      code: 'export default { retries: process.env.CI ? [{ count: 3 }] : 0 };',
+      errors: [excessive()],
+    },
+    {
+      code: 'test.describe.configure({ retries: [{ count: 1 }, { count: 3, condition: /timeout/ }] });',
+      errors: [excessive()],
+    },
+    ...withOptions({ checkConfigRetries: true, reportUnreadableRetries: true }, [
+      {
+        code: 'export default { retries: [...importedRules] };',
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+      {
+        code: 'export default { retries: [importedRule] };',
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+      {
+        code: 'export default { retries: [{ count: importedCount }] };',
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+      {
+        code: 'export default { retries: [{ ...unknownRule, condition: /crash/ }] };',
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+      {
+        code: 'const rules = [...rules]; export default { retries: rules };',
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+    ]),
   ]),
 });
 
@@ -136,6 +194,9 @@ runRule('config retry ceilings (Vitest)', limitRetries, {
     'export default () => { prepare(); return { test: { retry: 9 } }; };',
     'export default () => { prepare(); };',
     'export default () => { return; };',
+    "export default { test: { tags: [{ name: 'flaky', retry: 2 }, { name: 'net', retry: { count: 1, delay: 500, condition: /ECONNRESET/ } }] } };",
+    "export default { test: { tags: [{ name: 'db', timeout: 60000 }] } };",
+    'export default { test: { tags: [, null, unknownTag, ...unknownTags] } };',
   ]),
   invalid: withOptions({ framework: 'vitest', checkConfigRetries: true }, [
     {
@@ -156,6 +217,28 @@ runRule('config retry ceilings (Vitest)', limitRetries, {
       errors: [excessive()],
     },
     { code: 'export default () => { return { test: { retry: 3 } }; };', errors: [excessive()] },
+    {
+      code: "import { defineConfig } from 'vitest/config'; export default defineConfig({ test: { tags: [{ name: 'flaky', retry: 3 }] } });",
+      errors: [excessive()],
+    },
+    {
+      code: "export default { test: { tags: [{ name: 'net', retry: { count: 4, delay: 500, condition: /timeout/ } }] } };",
+      errors: [excessive(4)],
+    },
+    {
+      code: "const sharedTags = [{ name: 'flaky', retry: 3 }]; export default { test: { tags: [...sharedTags] } };",
+      errors: [excessive()],
+    },
+    {
+      code: "export default { test: { projects: [{ test: { tags: [{ name: 'e2e', retry: 5 }] } }] } };",
+      errors: [excessive(5)],
+    },
+    ...withOptions({ framework: 'vitest', checkConfigRetries: true, reportUnreadableRetries: true }, [
+      {
+        code: "export default { test: { tags: [{ name: 'flaky', retry: importedCount }] } };",
+        errors: [{ messageId: 'unreadableRetries' as const, data: { max: 2 } }],
+      },
+    ]),
   ]),
 });
 

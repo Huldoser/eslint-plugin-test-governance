@@ -16,8 +16,9 @@ Notes for coding agents working in this repository. People should read CONTRIBUT
 ## Layout
 
 - `src/index.ts`: the plugin, its framework configs and `configure()`. `src/rules/`: one file per rule.
-- `src/utils/analyze.ts`: the shared analysis (which calls are tests, which comments are markers).
-  `src/utils/tickets.ts`: ticket formats. `src/utils/options.ts`: the shared options and their defaults.
+- `src/utils/analyze.ts` and `src/utils/analysis/`: the shared analysis (which calls are tests, which comments are
+  markers, value/guard/config helpers). `src/utils/tickets.ts`: ticket formats. `src/utils/options.ts`: the shared
+  options and their defaults.
 - `tests/rules/`, `tests/utils/`: unit tests. Rule tests use `runRule()` from `tests/helpers.ts`, which runs every
   case under both espree and `@typescript-eslint/parser`. `tests/docs*.test.ts`: checks of the docs.
 - `tests/fixtures/sample-project/`: linted by `tests/sample-project.test.ts` and, from the packed tarball, by
