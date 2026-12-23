@@ -110,6 +110,10 @@ Enable the same rule on the selected config file for each runner with the matchi
 | Mocha       | Root `ignore` and `exclude` (string or array) in `.mocharc.{js,cjs,mjs}`                                    |
 | Jasmine     | Negated `!` entries in `spec_files` arrays in `spec/support/jasmine.{mjs,js}`                               |
 
+WebdriverIO 10 ignores `exclude` without its prefix inside `capabilities`, so a spec listed there runs again after
+the upgrade. Rename it to `wdio:exclude`. The rule checks both names because it does not know your WebdriverIO
+version. The root `exclude` is unchanged.
+
 For example, in a Cypress config, an excluded spec needs a ticket directly above it:
 
 <!-- example: invalid settings={"framework":"cypress"} -->
