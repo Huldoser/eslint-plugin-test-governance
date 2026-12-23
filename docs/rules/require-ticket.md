@@ -79,6 +79,9 @@ no tag has a built-in meaning. See [Tag names](../configuration.md#tag-names).
 - A skipped step, `test.step.skip(...)` or `step.skip()` in its body, can have its marker above the
   call, above the step or above a skipped test around it. A `test.skip()` inside a step skips the
   whole test, so its marker goes above the call or above the test.
+- In a [playwright-bdd](../frameworks.md#playwright-bdd) step or hook, the marker for `$step.skip()`,
+  `$test.skip()` or `$testInfo.skip()` goes above the call. A step definition is not a test, so a marker above
+  `Given(...)` covers nothing.
 - Ticket IDs in test titles (`'TRADE-52: closes all positions'`) are never read as tickets.
 
 How ticket lists are read:
@@ -147,7 +150,7 @@ to guess later why it doesn't run. Any of these counts:
 - for a test or describe whose function a constant picks, as `const posixTest = isWindows ? test.skip : test`,
   a comment above that declaration or at the end of its line, which says why once for every test that uses it;
 - the reason its call takes, where the runner has one: Playwright's `test.skip(condition, 'why')` and
-  `testInfo.skip(condition, 'why')`, Vitest's `context.skip(condition, 'why')` or `context.skip('why')`,
+  `testInfo.skip(condition, 'why')`, playwright-bdd's `$step.skip(condition, 'why')`, Vitest's `context.skip(condition, 'why')` or `context.skip('why')`,
   node:test's `t.skip('why')` and Jasmine's `pending('why')`. A reason held in a name or built in a
   template is taken on trust;
 - in node:test, text or a template in the option, as `{ skip: isWindows && 'No symlinks' }`, which Node

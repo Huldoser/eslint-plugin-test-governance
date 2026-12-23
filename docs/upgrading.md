@@ -3,6 +3,12 @@
 Run ESLint on your tests before and after updating. An upgrade may recognize syntax that an older
 version missed, producing new reports. Check the [changelog](../CHANGELOG.md) for fixes and additions.
 
+## Upgrading to 0.26
+
+No option migration is required. Projects that use playwright-bdd may see new reports for `$test`, `$testInfo` and
+`$step` calls in step definitions and hooks. Put the marker [directly above the call](frameworks.md#playwright-bdd).
+If you added `'$test'` to `testFunctions` to catch `$test.skip()`, you can remove it.
+
 ## Upgrading from 0.17 to 0.24
 
 No option migration is required from 0.17. Existing configurations keep their behavior, while new

@@ -127,6 +127,17 @@ const TEST: Root = { kind: 'test', modifiers: [] };
 const DESCRIBE: Root = { kind: 'describe', modifiers: [] };
 /** What a step's `TestStepInfo` can do at runtime: `step.skip()`. */
 const STEP_INFO_METHODS = new Set(['skip']);
+/** playwright-bdd's `$test` is the whole `test` function, so it is told apart from `testInfo` by this set. */
+const BDD_TEST_METHODS: ReadonlySet<string> = new Set(RUNTIME_MODIFIERS);
+/**
+ * The fixtures playwright-bdd passes to steps and hooks, with what each can do at runtime. Steps get them by
+ * these reserved names, which hold also when `Given` comes from another file.
+ */
+const BDD_FIXTURES: ReadonlyMap<string | undefined, ReadonlySet<string>> = new Map([
+  ['$test', BDD_TEST_METHODS],
+  ['$testInfo', RUNTIME_MODIFIERS],
+  ['$step', STEP_INFO_METHODS],
+]);
 
 /** Collects the top-level names that refer to the framework's test functions or to its module. */
 function collectTestNames(
@@ -517,6 +528,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         return { root: framework.exports.get('test')!, path, args };
       }
     }
+    if (infoOf(root)?.methods === BDD_TEST_METHODS) return { root: TEST, path, args };
     const fixtureExports = fixtureModuleOf(root);
     if (fixtureExports !== undefined && path.length > 0 && fixtureExports.includes(path[0])) {
       return { root: testNames.fixtureRoot, path: path.slice(1), args };
@@ -1066,6 +1078,18 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     return [...functions, ...infoNames(param, framework.info.methods)];
   };
 
+  /** playwright-bdd's fixtures a function takes, as `$step` in `Given('...', async ({ $step }) => {...})`. */
+  const bddInfos = (fn: TSESTree.FunctionLike): InfoName[] => {
+    const param = fn.params.at(0);
+    const fixtures = param?.type === 'AssignmentPattern' ? param.left : param;
+    if (fixtures?.type !== 'ObjectPattern') return [];
+    return fixtures.properties.flatMap((prop) => {
+      if (prop.type !== 'Property') return [];
+      const methods = BDD_FIXTURES.get(propertyName(prop));
+      return methods === undefined ? [] : infoNames(prop.value as TSESTree.Parameter, methods);
+    });
+  };
+
   /**
    * What a callee declares and with which members: `describe` and `['skip']` for `test.describe.skip`.
    * Undefined for a hook.
@@ -1334,6 +1358,9 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
     if (value.type === 'MemberExpression') {
       const name = memberName(value);
       if (name === undefined) return undefined;
+      // playwright-bdd's decorator steps keep fixtures on their page object: `this.$test.skip()`.
+      const fixture = framework.playwright ? BDD_FIXTURES.get(name) : undefined;
+      if (fixture !== undefined && unwrap(value.object).type === 'ThisExpression') return { name, methods: fixture };
       const object = resolveInfo(value.object, path);
       return object?.methods?.has(name) ? { name, method: name, step: object.step, owner: object.owner } : undefined;
     }
@@ -1559,12 +1586,14 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   };
 
   /**
-   * `testInfo.skip()`, `step.skip()`, `test.info().skip()`, Vitest's `context.skip()` or `skip()`,
+   * `testInfo.skip()`, `step.skip()`, `test.info().skip()`, playwright-bdd's `$step.skip()`, Vitest's `context.skip()` or `skip()`,
    * Mocha's `this.skip()`, node:test's `t.skip()` and `t.todo()`, and Jasmine's `pending()`.
    */
   const runtimeCall = (call: TSESTree.CallExpression): Subject | undefined => {
     const info = resolveInfo(call.callee);
     if (info?.method === undefined) return undefined;
+    // A playwright-bdd step file may import neither the runner nor `test`.
+    usesTest = true;
     const applied =
       info.boundArgs === undefined ? call : { ...call, arguments: [...info.boundArgs, ...call.arguments] };
     const subject = runtimeSubject(applied, info.method, info.step ?? info.owner);
@@ -1712,6 +1741,10 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
         infos.push(info);
         pushedInfos++;
       }
+    } else if (framework.playwright && FUNCTIONS.has(node.type)) {
+      const fixtures = bddInfos(node as TSESTree.FunctionLike);
+      infos.push(...fixtures);
+      pushedInfos = fixtures.length;
     }
     for (const key of keys[node.type] ?? ownKeys(node)) {
       const child = (node as unknown as Record<string, unknown>)[key];

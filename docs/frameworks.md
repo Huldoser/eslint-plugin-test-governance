@@ -74,10 +74,56 @@ The rules also understand:
 - Skipped steps: `test.step.skip('title', fn)`, and `step.skip()` on the `TestStepInfo` a step's body
   receives. Only the step is skipped, so a marker above the step or above a skipped test around it
   covers it.
+- [playwright-bdd fixtures](#playwright-bdd) in step definitions and hooks: `$test`, `$testInfo` and `$step`.
 - Tags in titles (string or template literal) and in `{ tag: '@needs-review' }` / `{ tag: [...] }`, inherited
   from enclosing describes. Tags, titles and details can also come from a `const` or an enum declared
   in the same file, as in `{ tag: TAGS.REVIEW }` after `const TAGS = { REVIEW: '@needs-review' } as const`, including
   arrays and spreads of them.
+
+### playwright-bdd
+
+Use `configs.playwright` for [playwright-bdd](https://vitalets.github.io/playwright-bdd/) and include your step
+definitions and hooks in `files`, for example `features/steps/**/*.ts`. Besides the `test` it exports, the rules read
+the fixtures it passes to steps and hooks:
+
+| Fixture     | Recognized calls                                                                | What it affects  |
+| ----------- | ------------------------------------------------------------------------------- | ---------------- |
+| `$test`     | the runtime calls on `test`, such as `$test.skip()`, and `$test.info().skip()`  | the scenario     |
+| `$testInfo` | `$testInfo.skip()`, `$testInfo.fixme()`, `$testInfo.fail()`, `$testInfo.slow()` | the scenario     |
+| `$step`     | `$step.skip()` (playwright-bdd 10+)                                             | the current step |
+
+A fixture is recognized by its reserved name where a function destructures it, renamed or not, so `Given` can come
+from your own fixtures file. In [decorator steps](https://vitalets.github.io/playwright-bdd/#/writing-steps/decorators),
+`this.$test`, `this.$testInfo` and `this.$step` count too.
+
+Put the marker directly above the call. A comment above `Given(...)` can give the reason for a conditional skip,
+but a marker there covers nothing, because a step definition is not a test:
+
+<!-- example: invalid -->
+
+```js
+import { Given } from './fixtures';
+
+// SKIP: EXAMPLE-123
+Given('the payment mock received one charge', async ({ $step }) => {
+  $step.skip();
+});
+```
+
+<!-- example: valid -->
+
+```js
+import { Given } from './fixtures';
+
+Given('the payment mock received one charge', async ({ $step }) => {
+  // SKIP: EXAMPLE-123
+  $step.skip();
+});
+```
+
+Tags such as `@skip` and `@fixme` in `.feature` files are not checked, because the plugin reads only JavaScript and TypeScript.
+A ticket pushed with `$testInfo.annotations.push(...)` does not count either: the scenario it belongs to is declared
+in the feature file. Use a marker, or [`ticketsFromReasons`](rules/require-ticket.md#tickets-from-native-reasons).
 
 ## Jest
 

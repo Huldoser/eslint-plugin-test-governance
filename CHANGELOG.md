@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Recognize playwright-bdd's `$test`, `$testInfo` and `$step` fixtures in step definitions, hooks and decorator steps, including `$step.skip()` from playwright-bdd 10. Existing suites may see new reports.
 - Document that WebdriverIO 10 ignores `exclude` without the `wdio:` prefix in capabilities.
 
 ## [0.25.0] - 2026-12-19
