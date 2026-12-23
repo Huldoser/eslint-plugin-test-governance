@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-23
+
 ### Added
 
 - Recognize playwright-bdd's `$test`, `$testInfo` and `$step` fixtures in step definitions, hooks and decorator steps, including `$step.skip()` from playwright-bdd 10. Existing suites may see new reports.
@@ -878,7 +880,8 @@ First release.
 - Support for ESLint 9 and 10 flat config, JavaScript and TypeScript test files, `.extend()`
   fixtures, describe blocks, runtime skips and tags in titles or the `tag` option.
 
-[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.23.0...v0.24.0
