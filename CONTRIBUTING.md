@@ -35,7 +35,7 @@ npm run docs:check     # the README rules list and rule doc headers are up to da
 
 CI also checks the packed type declarations with [are the types wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io),
 and the workflows with [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://github.com/zizmorcore/zizmor).
-The Monday run refreshes the selected Node and ESLint versions. Typechecking the source uses the
+Every run installs the latest ESLint release in each supported range. Typechecking the source uses the
 locked TypeScript version. The packed-consumer check also tests the declarations with the latest TypeScript.
 
 The tests include a speed check, `tests/speed.test.ts`. It lints a generated 20,000-line spec and fails
