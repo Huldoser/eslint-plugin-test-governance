@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-28
+
 ### Added
 
 - Recognize Vitest `mergeConfig(...)` calls (from `vitest/config` and `vite`) in `limit-retries` (`checkConfigRetries: true`) and `require-ticket-for-spec-exclusion`, respecting top-level `test.retry` overrides while checking concatenated arrays.
@@ -895,7 +897,8 @@ First release.
 - Support for ESLint 9 and 10 flat config, JavaScript and TypeScript test files, `.extend()`
   fixtures, describe blocks, runtime skips and tags in titles or the `tag` option.
 
-[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/Huldoser/eslint-plugin-test-governance/compare/v0.24.0...v0.24.1
