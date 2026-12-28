@@ -96,9 +96,10 @@ runRule('Bun retry ceilings', limitRetries, {
   ]),
 });
 
-runRule('Bun imported 3rd-arg options (no-orphaned-marker)', noOrphanedMarker, {
+runRule('Bun imported options (no-orphaned-marker)', noOrphanedMarker, {
   valid: withOptions({ ...bun, states: { retry: true } }, [
     "import { test } from 'bun:test';\nimport { retryOpts } from './opts';\n// RETRY: PROJ-1\ntest('flaky', () => {}, retryOpts);",
+    "import { test } from 'bun:test';\nimport { retryOpts } from './opts';\n// RETRY: PROJ-1\ntest('flaky', retryOpts, () => {});",
   ]),
   invalid: [],
 });

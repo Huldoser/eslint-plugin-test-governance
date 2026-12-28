@@ -52,7 +52,7 @@ function configBinding(
   node: Node,
   framework: Framework,
   seen: readonly Node[] = [],
-): 'module' | 'factory' | undefined {
+): 'module' | 'factory' | 'merge' | undefined {
   const own = unwrap(node);
   if (seen.includes(own)) return undefined;
   const path = [...seen, own];
@@ -62,8 +62,11 @@ function configBinding(
       : framework.name === 'playwright'
         ? framework.ownsModule(source)
         : source === 'cypress';
-  const factory = (name: string | undefined): boolean =>
-    name === 'defineConfig' || (framework.name === 'vitest' && name === 'defineProject');
+  const factoryKind = (name: string | undefined): 'factory' | 'merge' | undefined => {
+    if (name === 'defineConfig' || (framework.name === 'vitest' && name === 'defineProject')) return 'factory';
+    if (framework.name === 'vitest' && name === 'mergeConfig') return 'merge';
+    return undefined;
+  };
   if (own.type === 'CallExpression') {
     const source = requireSource(own);
     return source !== undefined &&
@@ -74,9 +77,8 @@ function configBinding(
       : undefined;
   }
   if (own.type === 'MemberExpression') {
-    return factory(memberName(own)) && configBinding(sourceCode, own.object, framework, path) === 'module'
-      ? 'factory'
-      : undefined;
+    const kind = factoryKind(memberName(own));
+    return kind !== undefined && configBinding(sourceCode, own.object, framework, path) === 'module' ? kind : undefined;
   }
   if (own.type !== 'Identifier' || isReassigned(sourceCode, own) || isMutated(sourceCode, own)) return undefined;
   const variable = declaredVariable(sourceCode, own);
@@ -88,17 +90,16 @@ function configBinding(
     ownsConfigModule(def.parent.source.value)
   ) {
     if (def.node.type === 'ImportNamespaceSpecifier') return 'module';
-    return def.node.type === 'ImportSpecifier' && factory(importedName(def.node)) ? 'factory' : undefined;
+    return def.node.type === 'ImportSpecifier' ? factoryKind(importedName(def.node)) : undefined;
   }
   if (def.type === 'Variable' && def.parent.kind === 'const' && def.node.init !== null) {
     if (def.node.id.type === 'ObjectPattern') {
       const prop = def.node.id.properties.find(
         (p) => p.type === 'Property' && p.value.type === 'Identifier' && p.value.name === own.name,
       );
-      return prop?.type === 'Property' &&
-        factory(propertyName(prop)) &&
-        configBinding(sourceCode, def.node.init, framework, path) === 'module'
-        ? 'factory'
+      const kind = prop?.type === 'Property' ? factoryKind(propertyName(prop)) : undefined;
+      return kind !== undefined && configBinding(sourceCode, def.node.init, framework, path) === 'module'
+        ? kind
         : undefined;
     }
     const value = declaredValue(sourceCode, own);
@@ -121,53 +122,66 @@ export function visitRunnerConfig(
     node: Node,
     stage: 'root' | 'options' | 'projects' | 'capabilities' | 'tags' | 'tag',
     seen: readonly Node[] = [],
-  ): void => {
+    skipTopRetry = false,
+  ): boolean => {
     const own = unwrap(node);
     const value = constantValue(sourceCode, own) ?? own;
-    if (seen.includes(value)) return;
+    if (seen.includes(value)) return false;
     const path = [...seen, value];
     if (value.type === 'ConditionalExpression') {
       const condition = booleanOf(sourceCode, value.test, [], true);
-      if (condition !== false) readConfig(value.consequent, stage, path);
-      if (condition !== true) readConfig(value.alternate, stage, path);
-    } else if (stage === 'root' && value.type === 'CallExpression') {
-      const argument = value.arguments.at(0);
-      if (
-        argument !== undefined &&
-        value.arguments.length === 1 &&
-        ['playwright', 'vitest', 'cypress'].includes(framework.name) &&
-        configBinding(sourceCode, value.callee, framework) === 'factory'
-      )
-        readConfig(argument, stage, path);
-    } else if (
+      if (condition !== undefined) {
+        return readConfig(condition ? value.consequent : value.alternate, stage, path, skipTopRetry);
+      }
+      const left = readConfig(value.consequent, stage, path, skipTopRetry);
+      const right = readConfig(value.alternate, stage, path, skipTopRetry);
+      return left && right;
+    }
+    if (stage === 'root' && value.type === 'CallExpression') {
+      const kind = ['playwright', 'vitest', 'cypress'].includes(framework.name)
+        ? configBinding(sourceCode, value.callee, framework)
+        : undefined;
+      if (kind === 'factory' && value.arguments.length === 1) {
+        return readConfig(value.arguments[0], stage, path, skipTopRetry);
+      }
+      if (kind === 'merge' && value.arguments.length >= 2) {
+        const overridesRetry = readConfig(value.arguments[1], stage, path, skipTopRetry);
+        const defaultsRetry = readConfig(value.arguments[0], stage, path, skipTopRetry || overridesRetry);
+        return overridesRetry || defaultsRetry;
+      }
+      return false;
+    }
+    if (
       stage === 'root' &&
-      framework.name === 'vitest' &&
+      (framework.name === 'vitest' || framework.name === 'jest') &&
       (isFunction(value) || value.type === 'FunctionDeclaration')
     ) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked by isFunction above
       const fn = value.type === 'FunctionDeclaration' ? value : asFunction(value)!;
       if (!fn.async && !fn.generator) {
         const body = fn.body;
-        if (body.type !== 'BlockStatement') readConfig(body, stage, path);
-        else if (body.body.length === 1 && body.body[0].type === 'ReturnStatement' && body.body[0].argument)
-          readConfig(body.body[0].argument, stage, path);
+        if (body.type !== 'BlockStatement') return readConfig(body, stage, path, skipTopRetry);
+        if (body.body.length === 1 && body.body[0].type === 'ReturnStatement' && body.body[0].argument)
+          return readConfig(body.body[0].argument, stage, path, skipTopRetry);
       }
-    } else if (
-      (stage === 'projects' || stage === 'capabilities' || stage === 'tags') &&
-      value.type === 'ArrayExpression'
-    ) {
+      return false;
+    }
+    if ((stage === 'projects' || stage === 'capabilities' || stage === 'tags') && value.type === 'ArrayExpression') {
       const next = stage === 'capabilities' ? 'capabilities' : stage === 'tags' ? 'tag' : 'root';
       for (const element of value.elements) {
         if (element === null) continue;
         if (element.type === 'SpreadElement') readConfig(element.argument, stage, path);
         else readConfig(element, next, path);
       }
-    } else if (stage !== 'projects' && stage !== 'tags' && value.type === 'ObjectExpression') {
+      return false;
+    }
+    if (stage !== 'projects' && stage !== 'tags' && value.type === 'ObjectExpression') {
+      let setsTopRetry = false;
       for (const [key, property] of objectDetails(sourceCode, value, [], [], true)) {
         if (stage === 'tag') {
           visit(key, property, stage);
         } else if (stage === 'root' && framework.name === 'vitest') {
-          if (key === 'test') readConfig(property, 'options', path);
+          if (key === 'test' && readConfig(property, 'options', path, skipTopRetry)) setsTopRetry = true;
         } else if (framework.name === 'vitest' && stage === 'options' && key === 'tags') {
           readConfig(property, 'tags', path);
         } else if (
@@ -183,9 +197,14 @@ export function visitRunnerConfig(
           readConfig(property, 'capabilities', path);
         } else if (framework.name === 'webdriverio' && stage === 'capabilities' && key === 'alwaysMatch') {
           readConfig(property, 'capabilities', path);
+        } else if (framework.name === 'vitest' && stage === 'options' && key === 'retry') {
+          setsTopRetry = true;
+          if (!skipTopRetry) visit(key, property, stage);
         } else visit(key, property, stage);
       }
+      return setsTopRetry;
     }
+    return false;
   };
   for (const statement of sourceCode.ast.body) {
     if (statement.type === 'ExportNamedDeclaration') {

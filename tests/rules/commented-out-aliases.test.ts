@@ -27,8 +27,54 @@ runRule('require-ticket-for-commented-out-tests (module aliases)', rule, {
     },
     "import * as pw from '@playwright/test';\nconst { test: spec } = pw;\n// SKIP: EXAMPLE-1\n// spec.skip('example', () => {});",
     "const { test: spec } = require('@playwright/test');\n// SKIP: EXAMPLE-1\n// spec.skip('example', () => {});",
+    {
+      name: 'ignores non-test namespace exports and bare namespace calls',
+      code: "import * as pw from '@playwright/test';\n// pw.defineConfig({});\n// pw('not a test');",
+    },
+    {
+      name: 'ignores hook calls and bare calls on a Vitest namespace import',
+      code: "import * as v from 'vitest';\n// v.beforeEach(() => {});\n// v('not a test');",
+      settings: settings({ framework: 'vitest' }),
+    },
+    {
+      name: 'ignores bare calls on a fixture namespace without a default export',
+      code: "import * as fixtures from './fixtures';\n// fixtures('not a test');",
+      settings: settings({ fixtureImports: { './fixtures': ['checkoutTest'] } }),
+    },
+    {
+      name: 'accepts a ticketed commented-out test called on a namespace import',
+      code: "import * as pw from '@playwright/test';\n// SKIP: EXAMPLE-1\n// pw.test.skip('example', async () => {});",
+    },
   ],
   invalid: [
+    {
+      name: 'finds a commented-out test called directly on a Playwright namespace import',
+      code: "import * as pw from '@playwright/test';\n// pw.test('example', async () => {});",
+      errors: [missing],
+    },
+    {
+      name: 'finds a commented-out test called on a Playwright default import module member',
+      code: "import pw from '@playwright/test';\n// pw.test.skip('example', async () => {});",
+      errors: [missing],
+    },
+    {
+      name: 'finds a commented-out test called on a Vitest namespace import',
+      code: "import * as v from 'vitest';\n// v.it('example', () => {});",
+      settings: settings({ framework: 'vitest' }),
+      errors: [missing],
+    },
+    {
+      name: 'finds a commented-out tagged-template .each test on a Vitest namespace import',
+      code: "import * as v from 'vitest';\n// v.test.each`a`('example', () => {});",
+      settings: settings({ framework: 'vitest' }),
+      errors: [missing],
+    },
+    {
+      name: 'finds a commented-out test on a fixture namespace import',
+      code: "import * as fixtures from './fixtures';\n// fixtures.checkoutTest.skip('example', async () => {});",
+      settings: settings({ fixtureImports: { './fixtures': ['checkoutTest'] } }),
+      errors: [missing],
+    },
     {
       name: 'finds a commented-out test destructured from a namespace import',
       code: "import * as pw from '@playwright/test';\nconst { test: spec } = pw;\n// spec.skip('example', () => {});",

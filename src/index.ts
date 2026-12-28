@@ -13,7 +13,7 @@ import requireTicketForSerialGroups from './rules/require-ticket-for-serial-grou
 import requireTicketForErrorSuppression from './rules/require-ticket-for-error-suppression.ts';
 import { FRAMEWORK_NAMES, type FrameworkName } from './utils/constants.ts';
 import { ConfigError } from './utils/errors.ts';
-import { compileOptions, SETTINGS_KEY, type GovernanceOptions } from './utils/options.ts';
+import { compileOptions, SETTINGS_KEY, type CustomState, type GovernanceOptions } from './utils/options.ts';
 
 export type { FrameworkName } from './utils/constants.ts';
 export type { CustomState, GovernanceOptions, StateOverride } from './utils/options.ts';
@@ -112,10 +112,9 @@ function ticketsAsLists(options: GovernanceOptions): GovernanceOptions {
     }),
     ...(customStates && {
       customStates: Object.fromEntries(
-        Object.entries(customStates).map(([name, state]) => [
-          name,
-          typeof state === 'object' ? ticketAsList(state) : state,
-        ]),
+        (Object.entries(customStates) as [string, CustomState | undefined][]).flatMap(([name, state]) =>
+          state === undefined ? [] : [[name, ticketAsList(state)]],
+        ),
       ),
     }),
   };

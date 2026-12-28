@@ -169,9 +169,10 @@ export const config = { specFileRetries: 5 };
 For Playwright, Vitest, Cypress and Mocha, the rule reads ESM default exports and top-level `module.exports = ...`, including readable local
 constants. It recognizes single-argument `defineConfig` calls imported from `@playwright/test`,
 `playwright/test`, `@playwright/experimental-ct-*`, `vitest/config`, `vite` or `cypress` for the selected framework, plus Vitest's
-`defineProject`. Named imports, namespace imports, CommonJS module imports and destructured
+`defineProject` and `mergeConfig`. Named imports, namespace imports, CommonJS module imports and destructured
 `require` imports work. Vitest config functions are readable when they return an expression directly
-or contain only one return statement.
+or contain only one return statement. For Cypress 16.5+, include `cypress.config.{mts,cts}` in `files` if you use
+ESM or CommonJS TypeScript configs.
 
 Unrelated nested options, such as `use`, `env` or `metadata`, are not retry policies. A config count
 is checked where written, even if a project overrides it; the rule does not calculate the effective
@@ -195,7 +196,7 @@ TypeScript assertions, non-null assertions and `satisfies` around native retry c
 
 Imported values, mutable variables, arithmetic expressions and function results are not evaluated.
 By default an unknown count is left alone; a clean lint run does not prove it meets the maximum. The rule
-does not resolve inherited settings across files or command-line flags. Config factories with multiple merged arguments, imported configs, arbitrary helper
+does not resolve inherited settings across files or command-line flags. Imported configs, arbitrary helper
 calls, async config functions and functions with other statements are outside config support.
 Config code is never executed. Assertion polling is outside this rule's scope.
 

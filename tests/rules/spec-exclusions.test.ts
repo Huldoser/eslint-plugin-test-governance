@@ -60,6 +60,11 @@ runRule('Vitest named spec exclusions', rule, {
       settings: vitest,
       errors: [missing],
     },
+    {
+      code: "import {defineConfig, mergeConfig} from 'vitest/config'; export default mergeConfig({test:{exclude:['orders.test.ts']}}, defineConfig({test:{exclude:['refund.test.ts']}}));",
+      settings: vitest,
+      errors: [missing, missing],
+    },
   ],
 });
 
@@ -83,6 +88,7 @@ runRule('Jest named spec exclusions', rule, {
       settings: jestSettings,
     },
     { code: "export default { testPathIgnorePatterns: 'order.test.ts' };", settings: jestSettings },
+    { code: 'export default buildConfig();', settings: jestSettings },
     {
       code: "export default { testPathIgnorePatterns: [\n// EXCLUDE: EXAMPLE-12\n'orders/fill.test.ts'] };",
       settings: jestSettings,
@@ -96,6 +102,11 @@ runRule('Jest named spec exclusions', rule, {
     },
     {
       code: "export default { projects: [{ testPathIgnorePatterns: ['risk/margin.spec.ts'] }] };",
+      settings: jestSettings,
+      errors: [missing],
+    },
+    {
+      code: "export default () => ({ testPathIgnorePatterns: ['orders/fill.test.ts'] });",
       settings: jestSettings,
       errors: [missing],
     },

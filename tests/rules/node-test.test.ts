@@ -450,3 +450,58 @@ for (const framework of ['playwright', 'vitest'] as const) {
     invalid: [],
   });
 }
+
+runRule('require-ticket (node:test TestContext hooks)', requireTicket, {
+  valid: withOptions(nodeTest, [
+    "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t.beforeEach((sub) => {\n    // SKIP: TRADE-1\n    sub.skip('down');\n  });\n  await t.test('fills', () => {});\n});",
+    "import { test } from 'node:test';\n// SKIP: TRADE-1\ntest('order book', async (t) => {\n  t.before((ctx) => {\n    ctx.skip();\n  });\n  await t.test('fills', () => {});\n});",
+    "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t[dynamic]((sub) => {\n    sub.skip();\n  });\n});",
+  ]),
+  invalid: withOptions(nodeTest, [
+    {
+      code: "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t.beforeEach((sub) => {\n    sub.skip('down');\n  });\n  await t.test('fills', () => {});\n});",
+      errors: [
+        {
+          messageId: 'missingMarker',
+          data: { subject: 'This skip call', state: 'skip', marker: 'SKIP', example: 'PROJ-123' },
+        },
+      ],
+    },
+    {
+      code: "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t.afterEach((sub) => {\n    sub.todo('finish');\n  });\n  await t.test('fills', () => {});\n});",
+      errors: [
+        {
+          messageId: 'missingMarker',
+          data: { subject: 'This todo call', state: 'todo', marker: 'TODO', example: 'PROJ-123' },
+        },
+      ],
+    },
+    {
+      code: "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t.before((ctx) => {\n    ctx.skip();\n  });\n});",
+      errors: [
+        {
+          messageId: 'missingMarker',
+          data: { subject: 'This skip call', state: 'skip', marker: 'SKIP', example: 'PROJ-123' },
+        },
+      ],
+    },
+    {
+      code: "import { test } from 'node:test';\ntest('order book', async (t) => {\n  t.after(function () {\n    this.todo();\n  });\n});",
+      errors: [
+        {
+          messageId: 'missingMarker',
+          data: { subject: 'This todo call', state: 'todo', marker: 'TODO', example: 'PROJ-123' },
+        },
+      ],
+    },
+    {
+      code: "import { test, getTestContext } from 'node:test';\ntest('order book', async (t) => {\n  t.beforeEach(() => {\n    getTestContext().skip();\n  });\n});",
+      errors: [
+        {
+          messageId: 'missingMarker',
+          data: { subject: 'This skip call', state: 'skip', marker: 'SKIP', example: 'PROJ-123' },
+        },
+      ],
+    },
+  ]),
+});
