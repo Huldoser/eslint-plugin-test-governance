@@ -72,7 +72,7 @@ Set these in [`configure()`](../configuration.md#options):
 ## Vitest
 
 Use the same rule on `vitest.config.{js,mjs,cjs}` with `framework: 'vitest'` in the config above.
-It reads literal entries in `test.exclude` arrays, including those in inline `test.projects`.
+It reads literal entries in `test.exclude` arrays, including those in `mergeConfig` and inline `test.projects`.
 An exact allowlist entry can identify a spec routed to a separate job. Coverage filters live under
 `test.coverage.exclude` and have no effect on this rule.
 
@@ -100,15 +100,15 @@ export default {
 
 Enable the same rule on the selected config file for each runner with the matching `framework`:
 
-| Framework   | Configuration paths checked                                                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------------- |
-| Playwright  | Root `testIgnore` and inline `projects` `testIgnore` (string or array), including component-testing configs |
-| Vitest      | `test.exclude` and inline `test.projects` `test.exclude` arrays                                             |
-| Jest        | Root `testPathIgnorePatterns` and inline `projects` `testPathIgnorePatterns` arrays                         |
-| Cypress     | Root, `e2e` and `component` `excludeSpecPattern` (string or array)                                          |
-| WebdriverIO | Root `exclude` and inline `capabilities` `exclude` / `wdio:exclude` arrays (including `alwaysMatch`)        |
-| Mocha       | Root `ignore` and `exclude` (string or array) in `.mocharc.{js,cjs,mjs}`                                    |
-| Jasmine     | Negated `!` entries in `spec_files` arrays in `spec/support/jasmine.{mjs,js}`                               |
+| Framework   | Configuration paths checked                                                                                           |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| Playwright  | Root `testIgnore` and inline `projects` `testIgnore` (string or array), including component-testing configs           |
+| Vitest      | `test.exclude` and inline `test.projects` `test.exclude` arrays                                                       |
+| Jest        | Root `testPathIgnorePatterns` and inline `projects` `testPathIgnorePatterns` arrays (including sync config functions) |
+| Cypress     | Root, `e2e` and `component` `excludeSpecPattern` (string or array), including `cypress.config.{mts,cts}`              |
+| WebdriverIO | Root `exclude` and inline `capabilities` `exclude` / `wdio:exclude` arrays (including `alwaysMatch`)                  |
+| Mocha       | Root `ignore` and `exclude` (string or array) in `.mocharc.{js,cjs,mjs}`                                              |
+| Jasmine     | Negated `!` entries in `spec_files` arrays in `spec/support/jasmine.{mjs,js}`                                         |
 
 WebdriverIO 10 ignores `exclude` without its prefix inside `capabilities`, so a spec listed there runs again after
 the upgrade. Rename it to `wdio:exclude`. The rule checks both names because it does not know your WebdriverIO

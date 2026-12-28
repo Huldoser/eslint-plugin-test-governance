@@ -441,7 +441,10 @@ describe('compileOptions', () => {
     assert.throws(() => compile({ toString: true } as never), /toString is not a known option/);
     assert.throws(() => compile({ states: { hasOwnProperty: true } } as never), /states\.hasOwnProperty is not/);
     assert.throws(
-      () => compile({ customStates: { constructor: { when: 'not a tag', marker: 'lower case' } } }),
+      () =>
+        compile({
+          customStates: Object.fromEntries([['constructor', { when: 'not a tag', marker: 'lower case' }]]),
+        }),
       /customStates\.constructor\.marker/,
     );
   });

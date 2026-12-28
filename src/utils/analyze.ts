@@ -698,20 +698,25 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
   }
   const claimed = new Set<Comment>();
   const allComments = sourceCode.getAllComments();
+  const nonHookExports = new Set(
+    [...framework.exports].flatMap(([name, root]) => (root.kind === 'hook' ? [] : [name])),
+  );
+  const commentedModuleMembers = new Map<string, ReadonlySet<string>>();
+  for (const name of testNames.modules) commentedModuleMembers.set(name, nonHookExports);
+  for (const [name, exports] of testNames.fixtureModules) commentedModuleMembers.set(name, new Set(exports));
   const commentedOut = findCommentedOutTests(
     sourceCode,
     allComments,
     new Set([
       ...options.testFunctions,
-      ...testNames.fixtureModules.keys(),
       ...[...testNames.roots].flatMap(([name, root]) => (root.kind === 'hook' ? [] : [name])),
       ...[...framework.exports, ...framework.globals].flatMap(([name, root]) => (root.kind === 'hook' ? [] : [name])),
     ]),
-    new Set([
-      ...[...framework.testMembers, ...framework.describeMembers, 'describe', 'step'].map((m) => m.replace('()', '')),
-      ...[...testNames.fixtureModules.values()].flat(),
-    ]),
+    new Set(
+      [...framework.testMembers, ...framework.describeMembers, 'describe', 'step'].map((m) => m.replace('()', '')),
+    ),
     states,
+    commentedModuleMembers,
   );
   const comments = allComments.filter((comment) => !commentedOut.comments.has(comment));
   const fileTagPattern =
@@ -1237,7 +1242,7 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       framework.name === 'bun'
         ? kind === 'describe' || args.length < 3
           ? { entries: [], unread: [] }
-          : detailsOf(sourceCode, call, isObject(sourceCode, args[1]) ? 1 : 2)
+          : detailsOf(sourceCode, call, isObject(sourceCode, args[1]) || isFunction(args[2]) ? 1 : 2)
         : detailsOf(sourceCode, call, index);
     if (framework.name === 'vitest' || framework.name === 'cypress' || framework.name === 'bun') {
       const count = details.entries.findLast(([key]) => key === framework.retryOption);
@@ -1388,11 +1393,17 @@ function runAnalysis(sourceCode: SourceCode, options: ResolvedOptions): Analysis
       : undefined;
   };
 
-  /** node:test's `t.test('title', fn)`: a subtest declared through the context of the test around it. */
-  const subtestOf = (call: TSESTree.CallExpression): { subject: Subject; infos: InfoName[] } | undefined => {
+  /** node:test's `t.test('title', fn)` subtests and `t.before`/`t.after`/`t.beforeEach`/`t.afterEach` hooks. */
+  const subtestOf = (call: TSESTree.CallExpression): { subject?: Subject; infos: InfoName[] } | undefined => {
     const callee = unwrap(call.callee);
-    if (!framework.subtests || callee.type !== 'MemberExpression' || memberName(callee) !== 'test') return undefined;
-    if (!resolveInfo(callee.object)?.methods) return undefined;
+    if (!framework.subtests || callee.type !== 'MemberExpression') return undefined;
+    const member = memberName(callee);
+    if (member === undefined || !resolveInfo(callee.object)?.methods) return undefined;
+    if (member === 'before' || member === 'after' || member === 'beforeEach' || member === 'afterEach') {
+      addThisBody(call.arguments);
+      return { infos: bodyInfos(call.arguments, []) };
+    }
+    if (member !== 'test') return undefined;
     const declaration: Declaration = {
       kind: 'test',
       members: [],

@@ -197,6 +197,15 @@ runRule('config retry ceilings (Vitest)', limitRetries, {
     "export default { test: { tags: [{ name: 'flaky', retry: 2 }, { name: 'net', retry: { count: 1, delay: 500, condition: /ECONNRESET/ } }] } };",
     "export default { test: { tags: [{ name: 'db', timeout: 60000 }] } };",
     'export default { test: { tags: [, null, unknownTag, ...unknownTags] } };',
+    "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } }, { test: { retry: 0 } });",
+    "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } }, isCI ? { test: { retry: 1 } } : { test: { retry: 0 } });",
+    "import { mergeConfig } from 'vitest/config'; export default mergeConfig(mergeConfig({ test: { retry: 5 } }, { test: { retry: 4 } }), { test: { retry: 0 } });",
+    "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } }, mergeConfig({ test: { retry: 0 } }, {}));",
+    "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } });",
+    "import { defineConfig } from 'vitest/config'; export default defineConfig({ test: { retry: 5 } }, {});",
+    'export default true ? { test: { retry: 1 } } : { test: { retry: 5 } };',
+    'export default false ? { test: { retry: 5 } } : { test: { retry: 1 } };',
+    "import { mergeConfig } from './helper'; export default mergeConfig({}, { test: { retry: 5 } });",
   ]),
   invalid: withOptions({ framework: 'vitest', checkConfigRetries: true }, [
     {
@@ -210,6 +219,30 @@ runRule('config retry ceilings (Vitest)', limitRetries, {
     {
       code: "import { defineProject } from 'vitest/config'; export default defineProject({ test: { retry: 3 } });",
       errors: [excessive()],
+    },
+    {
+      code: "import { defineConfig, mergeConfig } from 'vitest/config'; export default mergeConfig(viteConfig, defineConfig({ test: { retry: 3 } }));",
+      errors: [excessive()],
+    },
+    {
+      code: "import * as vite from 'vite'; export default vite.mergeConfig({ test: { retry: 4 } }, { test: { globals: true } });",
+      errors: [excessive(4)],
+    },
+    {
+      code: "const { mergeConfig } = require('vitest/config'); module.exports = mergeConfig(base, { test: { retry: 3 } });",
+      errors: [excessive()],
+    },
+    {
+      code: "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } }, isCI ? { test: { retry: 0 } } : {});",
+      errors: [excessive(5)],
+    },
+    {
+      code: "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { retry: 5 } }, { test: { projects: [{ test: { retry: 0 } }] } });",
+      errors: [excessive(5)],
+    },
+    {
+      code: "import { mergeConfig } from 'vitest/config'; export default mergeConfig({ test: { projects: [{ test: { retry: 5 } }] } }, { test: { retry: 0 } });",
+      errors: [excessive(5)],
     },
     { code: 'export default { test: { projects: [{ test: { retry: 3 } }] } };', errors: [excessive()] },
     {

@@ -250,7 +250,8 @@ also supplies the current test context inside a recognized test,
 `beforeEach` or `afterEach` body. Its `skip()` and `todo()` calls are checked, including stable aliases
 of the getter, context and methods. A saved context retains its original test owner inside subtests.
 
-Subtests declared with `t.test('title', options, fn)` are checked like tests. A test or describe can
+Subtests declared with `t.test('title', options, fn)` are checked like tests, and context hooks declared with
+`t.before`, `t.after`, `t.beforeEach` and `t.afterEach` supply a test context that can skip or mark a todo. A test or describe can
 omit its title, as in `test({ skip: true }, fn)`. A test without a body, `test('title')`, passes in
 Node and is not a todo. A describe's body and its `before`/`after` hooks get the suite context, which
 cannot skip. Node reports only one state, in the order skip, todo, expectFailure, so

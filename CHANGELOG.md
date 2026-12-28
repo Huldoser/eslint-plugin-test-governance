@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Recognize Vitest `mergeConfig(...)` calls (from `vitest/config` and `vite`) in `limit-retries` (`checkConfigRetries: true`) and `require-ticket-for-spec-exclusion`, respecting top-level `test.retry` overrides while checking concatenated arrays.
+- Recognize synchronous Jest config functions in `require-ticket-for-spec-exclusion`.
+- Recognize `node:test` `TestContext` hook calls (`t.before`, `t.after`, `t.beforeEach`, `t.afterEach`) whose callbacks skip or mark a test as todo.
+
+### Fixed
+
+- Recognize commented-out test declarations called through framework namespace imports and default module bindings (e.g. `// pw.test(...)`, `// v.it(...)`), and avoid matching bare calls on fixture namespaces that do not export a default test.
+- Treat opaque second-argument options before a Bun test callback (`test('title', opts, () => {})`) as unread options so `no-orphaned-marker` does not flag a `// RETRY:` marker above them.
+
+### Changed
+
+- Updated development dependencies (`eslint`, `typescript-eslint`, `@typescript-eslint/*`, `prettier`) and documented Cypress 16.5+ `cypress.config.{mts,cts}` configs. No runtime dependencies changed.
+
 ## [0.26.0] - 2026-12-23
 
 ### Added

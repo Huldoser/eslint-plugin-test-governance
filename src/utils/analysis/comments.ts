@@ -43,6 +43,7 @@ export function findCommentedOutTests(
   names: ReadonlySet<string>,
   members: ReadonlySet<string>,
   states: StateDef[],
+  moduleMembers: ReadonlyMap<string, ReadonlySet<string>>,
 ): { found: CommentedOutTest[]; comments: Set<Comment> } {
   const blocks: Comment[][] = [];
   for (const comment of comments) {
@@ -70,12 +71,14 @@ export function findCommentedOutTests(
       .flatMap(commentLines)
       .flatMap(({ text, start }): TSESTree.Range[] => {
         const match = COMMENTED_CALL_RE.exec(text);
-        const parts = match === null ? [] : match[3].split('.').slice(1);
+        if (match === null) return [];
+        const parts = match[3].split('.').slice(1);
+        const viaModule = parts.length > 0 && moduleMembers.get(match[2])?.has(parts[0]) === true;
+        const memberParts = viaModule ? parts.slice(1) : parts;
         const declares =
-          match !== null &&
-          names.has(match[2]) &&
-          parts.every((member) => members.has(member)) &&
-          (match[4] !== '`' || parts.at(-1) === 'each');
+          (viaModule || names.has(match[2])) &&
+          memberParts.every((member) => members.has(member)) &&
+          (match[4] !== '`' || memberParts.at(-1) === 'each');
         return declares ? [[start + match[1].length, start + text.trimEnd().length]] : [];
       })
       .at(0);
